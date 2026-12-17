@@ -1,0 +1,11 @@
+{
+  "name": "durable-plans-preflight",
+  "main": "dist/worker.js",
+  "compatibility_date": "2026-10-01",
+  "no_bundle": true,
+  "workers_dev": false,
+  "preview_urls": false,
+  "observability": {"enabled": false},
+  "durable_objects": {"bindings":[{"name":"SESSIONS","class_name":"Session"}]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Session"]}]
+}

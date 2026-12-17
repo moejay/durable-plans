@@ -1,0 +1,16 @@
+LOCAL TEST  /  FIELD NOTES
+
+One review, one Durable Object. All three files share a history and feedback inbox.
+
+Try a real round trip
+
+01   Highlight a passage in Plan.md and request a specific change.
+02   Answer Check-in.html, confirm, then refresh this page. Both entries should still be here.
+03   Tell the agent in chat: “Check my local review.” Leave this page open to see replies and revisions.
+04   Use the revision picker to revisit the original.
+
+What this build deliberately leaves out
+
+No public links, sign-in, participant roles or private responses. The reviewer is “You”. The agent can wait for events or read them later, but the page cannot start a new chat turn by itself. Only use trusted, self-contained prototypes.
+
+The best feedback is specific: what were you trying to do, what did you expect, and what happened instead?

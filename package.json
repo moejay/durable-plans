@@ -1,0 +1,19 @@
+{
+  "name": "durable-plans",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "build": "node build.js",
+    "start": "npm run build && workerd serve --socket-addr http=127.0.0.1:8787 wrangler.json",
+    "demo": "node cli.js demo",
+    "tailnet": "node tailnet.js",
+    "lan": "node lan.js",
+    "test": "node --test test.js"
+  },
+  "dependencies": {
+    "dompurify": "3.5.1",
+    "esbuild": "0.28.2",
+    "marked": "18.4.2",
+    "workerd": "1.20261216.1"
+  }
+}

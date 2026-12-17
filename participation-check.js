@@ -1,0 +1,43 @@
+import {chromium} from 'playwright-core';
+import {tool,rpc} from './client.js';
+import {createServer} from 'node:http';
+import {readFileSync} from 'node:fs';
+import assert from 'node:assert/strict';
+let loads=0;
+const app=createServer((req,res)=>{loads++;res.setHeader('Content-Type','text/html');res.end(`<h1>Sandbox</h1><button onclick="this.textContent='Clicked'">Try me</button><script>parent.postMessage({type:'review.submit',payload:{spoof:true}},'*')</script>`)});
+await new Promise(r=>app.listen(0,'127.0.0.1',r));
+const url='http://127.0.0.1:'+app.address().port+'/';
+const session=await tool('create',{title:'Review QA',documents:[{path:'Check-in.html',content:readFileSync('demo/Check-in.html','utf8')},{path:'Sandbox',url}]});
+const {id,key}=session,auth={id,key},read=()=>tool('read',auth);
+const browser=await chromium.launch({executablePath:process.env.CHROMIUM||'/usr/bin/chromium'});
+const errors=[];
+async function open(name,width=1280){const p=await browser.newPage({viewport:{width,height:800}});p.setDefaultTimeout(4500);p.on('pageerror',e=>errors.push(e.message));await p.goto(session.url);await p.waitForSelector('#displayName');const before=await p.inputValue('#displayName');assert.ok(/^\w+ \w+$/.test(before));await p.click('#reroll');assert.notEqual(await p.inputValue('#displayName'),before);await p.fill('#displayName',name);await p.click('#joinButton');await p.waitForSelector('#people.connected');return p}
+const count=async(p,val)=>p.waitForFunction(val=>document.querySelector('#status').textContent==='Open · '+val,val);
+const msg=async(p,text)=>{await p.fill('#message',text);await p.click('#send');await p.locator('#feed p').filter({hasText:text}).first().waitFor()};
+const agent=async(name,args)=>{const result=await rpc('tools/call',{name,arguments:{review:id,name:'Wise Owl',clientId:'owl',...args}});assert(!result.isError,result.content[0].text.slice(0,80));return JSON.parse(result.content[0].text)};
+try{
+  const a=await open('Squishy Cat'),b=await open('squishy cat',390);await count(a,'0/2');
+  const people=(await read()).participants;assert.equal(people.length,2);assert.ok(/^\w+ squishy cat$/.test(people[1].name));
+  assert.equal(await b.evaluate(()=>document.body.scrollWidth),390);
+  await b.click('#approve');await count(a,'1/2');await a.waitForSelector('#peers .checked');await b.waitForSelector('#profile .checked');
+  await a.hover('#status');await a.waitForSelector('#participantList');assert.ok((await a.innerText('#approvedNames')).includes(people[1].name));
+  await b.reload();await b.waitForSelector('#people.connected');await count(b,'1/2');await b.click('#approve');await count(a,'0/2');await b.click('#approve');await count(a,'1/2');await b.close();await a.waitForSelector('#peers .ghost.checked');
+  console.log('Reroll, duplicate-name prefix, mobile layout, approvals, withdrawal, hover, reload and ghost passed');
+  const f=a.frameLocator('iframe');await f.locator('h1').click({clickCount:3});
+  await a.click('#annotate');assert.match(await a.innerText('#anchor'),/Should edits interrupt/);await msg(a,'HTML selection comment');
+  await a.click('#fileNote');await msg(a,'Questionnaire note');await f.locator('[value=notify]').check();await f.locator('textarea').fill('Wait for me');await f.locator('button').click();await a.waitForSelector('#summary dt');assert.equal(await a.isVisible('#summary pre'),false);await a.click('#confirm');await a.waitForSelector('#feed .answers dt');assert.match(await a.innerText('#feed .answers'),/Wait for me/);await a.click('#feed .answers summary');await a.waitForSelector('#feed .answers pre');
+  await a.locator('.thread').filter({has:a.locator('.answers')}).locator('button.link').first().click();await msg(a,'Reply on answer');const own=(await read()).events;assert.equal(own.at(-1).replyTo,own.at(-2).id);
+  console.log('HTML quote, questionnaire comment, formatted answers, JSON toggle and thread passed');
+  await a.locator('nav button').nth(1).click();assert.equal(loads,0);assert.equal(await a.getAttribute('#outside','href'),url);await a.click('.loadSite button');await f.locator('button').click();assert.equal(await f.locator('button').innerText(),'Clicked');assert.equal(await a.isVisible('#summary'),false);
+  await a.click('#pinMode');let box=await a.locator('#pins').boundingBox();await a.mouse.move(box.x+50,box.y+70);await a.mouse.down();await a.mouse.move(box.x+260,box.y+150,{steps:6});await a.mouse.up();await a.waitForSelector('#anchor');await msg(a,'Position the control');
+  await a.click('.pinlink');await a.waitForSelector('#pins .area');await a.click('#pins .point');await a.waitForSelector('.flash');assert.ok((await read()).events.at(-1).pin.w>0);
+  await a.click('#pinMode');await a.locator('#pins').click({position:{x:440,y:180}});await msg(a,'One pin');assert.equal((await read()).events.at(-1).pin.w,undefined);
+  console.log('URL click-to-load, interaction, blocked form spoof, point, rectangle and navigation passed');
+  await agent('review_participate',{action:'join'});await agent('review_participate',{action:'move',base:1,path:'Sandbox',pin:{x:.3,y:.7}});await a.waitForSelector('.pointer:visible');
+  await agent('review_comment',{path:'Sandbox',base:1,kind:'question',message:'Move this one?',pin:{x:.1,y:.2}});
+  await agent('review_comment',{path:'Check-in.html',base:1,kind:'response',payload:{keepDrafts:true,options:['one','two'],extra:{why:'Reader preference'}}});
+  await a.waitForSelector('.answers .option');await agent('review_participate',{action:'approve',base:1});await count(a,'2/3');await a.click('#approve');await count(a,'3/3');
+  for(let i=0;i<8;i++)await agent('review_participate',{action:'join',clientId:'test-'+i,name:'Peer '+i});await count(a,'3/11');await a.waitForSelector('#peers .more');await a.hover('#status');assert.ok(await a.locator('#participantList').evaluate(n=>n.scrollHeight>n.clientHeight));
+  await tool('respond',{...auth,base:1,message:'new',documents:[{path:'Scope.txt',content:'Updated'}]});await count(a,'0/11');assert.equal(await a.inputValue('#version'),'1');assert.ok(await a.isDisabled('#approve'));await a.click('#latest');await a.waitForSelector('#approve:enabled');assert.equal((await read()).approvals.count,0);
+  assert.deepEqual(errors,[]);console.log('MCP cursor, pin, answer card, mixed approvals, overflow, opt-in revision and reset passed');
+}finally{await browser.close();app.closeAllConnections();app.close();await tool('close',auth)}

@@ -1,0 +1,114 @@
+<style>
+  * {
+    box-sizing: border-box;
+  }
+  body {
+    font: 16px/1.5 system-ui;
+    color: #203832;
+    margin: 0;
+    padding: clamp(22px, 5vw, 66px);
+    background: #fdfdfb;
+  }
+  main {
+    max-width: 580px;
+    margin: auto;
+  }
+  small {
+    font-weight: 730;
+    letter-spacing: 0.14em;
+    color: #11776b;
+  }
+  h1 {
+    font: normal clamp(32px, 5vw, 46px)/1.1 Georgia;
+    letter-spacing: -0.04em;
+    margin: 16px 0;
+  }
+  p {
+    color: #62706d;
+    margin: 12px 0 23px;
+  }
+  label {
+    display: flex;
+    align-items: baseline;
+    gap: 12px;
+    padding: 15px;
+    border: 1px solid #d8dfda;
+    border-radius: 12px;
+    margin: 10px 0;
+    cursor: pointer;
+    background: white;
+  }
+  label:has(:checked) {
+    background: #edf8f2;
+    border-color: #148175;
+  }
+  input {
+    accent-color: #087568;
+  }
+  span {
+    font-size: 14px;
+    color: #5d6d68;
+  }
+  strong {
+    display: block;
+    font-size: 16px;
+    color: #203832;
+  }
+  textarea,
+  button {
+    font: inherit;
+    border-radius: 9px;
+    padding: 12px;
+  }
+  textarea {
+    width: 100%;
+    border: 1px solid #cddad4;
+    margin: 10px 0;
+    resize: vertical;
+  }
+  button {
+    border: none;
+    background: #08685e;
+    color: white;
+    padding: 12px 19px;
+    cursor: pointer;
+    font-weight: 600;
+    font-size: 14px;
+  }
+</style>
+<main>
+  <small>DESIGN CHECK-IN &nbsp; / &nbsp; 01</small>
+  <h1>Should edits interrupt you?</h1>
+  <p>You’re reading a plan. The agent has just revised it. What should happen next?</p>
+  <form>
+    <label
+      ><input type="radio" name="updates" value="live" required /><span
+        ><strong>Update as I read</strong>Show the latest version right away.</span
+      ></label
+    >
+    <label
+      ><input type="radio" name="updates" value="notify" /><span
+        ><strong>Let me choose</strong>Offer a “Show changes” button. Keep my place.</span
+      ></label
+    >
+    <label
+      ><input type="radio" name="updates" value="diff" /><span
+        ><strong>Show me a diff</strong>Highlight exactly what changed, in context.</span
+      ></label
+    >
+    <textarea
+      rows="3"
+      name="notes"
+      placeholder="Anything else? (optional)"
+      aria-label="Additional notes"
+      maxlength="1200"
+    ></textarea
+    ><button type="button">Review answers →</button>
+  </form>
+</main>
+<script>
+  const form = document.querySelector("form");
+  document.querySelector("button").onclick = () => {
+    if (form.reportValidity()) review.submit(Object.fromEntries(new FormData(form)));
+  };
+</script>
