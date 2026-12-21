@@ -1,3 +1,4 @@
+import { createPrivateKey, createPublicKey } from "node:crypto";
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync, lstatSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, dirname } from "node:path";
@@ -82,6 +83,23 @@ export function loadLink(review) {
   return parseLink(load(file(join("links", room), id), "Unknown review ID. Run durable-plans-mcp import first.").url);
 }
 
+// Offline consistency only: the room's author key is needed to authenticate the grant.
+function validContributor({ roomId, skB64, grant }) {
+  const claims = grant?.claims;
+  if (claims?.room !== roomId || claims.role !== "contributor" ||
+      typeof claims.id !== "string" || !claims.id.trim() ||
+      !Number.isSafeInteger(claims.epoch) || claims.epoch < 1 ||
+      typeof grant.sig !== "string" || !/^[A-Za-z0-9_-]{86}$/.test(grant.sig) ||
+      Buffer.from(grant.sig, "base64url").toString("base64url") !== grant.sig ||
+      !/^[A-Za-z0-9_-]{64}$/.test(skB64)) return false;
+  try {
+    const key = createPrivateKey({ key: Buffer.from(skB64, "base64url"), format: "der", type: "pkcs8" });
+    return key.asymmetricKeyType === "ed25519" && createPublicKey(key).export({ format: "jwk" }).x === claims.pk;
+  } catch {
+    return false;
+  }
+}
+
 export function setup(command) {
   if (process.stdin.isTTY) throw new UserError("Pipe a secret from a password manager or redirect a private file on stdin; do not type it here.");
   const input = readFileSync(0, "utf8").trim();
@@ -95,6 +113,9 @@ export function setup(command) {
   if (!parsed.roomId || new URL(input).origin !== origin() || !["reader", "contributor"].includes(parsed.role) ||
       !/^[A-Za-z0-9_-]{43}$/.test(parsed.roomKey)) {
     throw new UserError("Expected a reader or contributor link for the configured origin.");
+  }
+  if (parsed.role === "contributor" && !validContributor(parsed)) {
+    throw new UserError("Invalid contributor key or grant.");
   }
   console.log(saveLink(input));
 }

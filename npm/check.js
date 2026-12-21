@@ -55,6 +55,25 @@ try {
   tool("review_comment", { ...note, review: readerReview }, /Read-only/);
   assert.ok(tool("session_share", { id, role: "reader" }).review);
   env.DURABLE_PLANS_HOME = reviewer;
+  const [prefix, fragment] = url.split("#");
+  const [, , roomKey, signingKey, grant] = fragment.split(".");
+  const emptyGrant = Buffer.from("{}").toString("base64url");
+  const decoded = JSON.parse(Buffer.from(grant, "base64url"));
+  decoded.claims.pk = roomKey; // Correct length, but unrelated to the signing key.
+  const mismatched = Buffer.from(JSON.stringify(decoded)).toString("base64url");
+  for (const [key, capability] of [
+    ["", grant], ["A".repeat(64), grant], [signingKey, emptyGrant], [signingKey, mismatched],
+  ]) {
+    const input = `${prefix}#v1.c.${roomKey}.${key}.${capability}`;
+    const p = spawnSync(bin, ["import"], { cwd, env, input, encoding: "utf8", timeout: 10000 });
+    assert.equal(p.status, 1);
+    assert.ok(!p.stdout && p.stderr.trim() === "Invalid contributor key or grant.");
+    assert.ok(!existsSync(join(reviewer, "links")));
+  }
+  const reader = privateFile(join(home, "links", ...readerReview.split(".")) + ".json");
+  const importedReader = run(["import"], reader.url);
+  assert.equal(tool("review_read", { review: importedReader }).title, input.title);
+  tool("review_comment", { ...note, review: importedReader }, /Read-only/);
   const review = run(["import"], url);
   assert.equal(tool("review_read", { review }).title, input.title);
   tool("review_comment", { ...note, review });
