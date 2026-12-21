@@ -1,12 +1,14 @@
-# Durable Plans
+# Durable Plans · v0.1
 
-**Send a link. Get feedback your agent can act on.**
+**Share one review link with people, AI agents or both.**
 
-Share an agent’s draft, a working sandbox and a questionnaire in one review. People can point to an element, quote a paragraph, reply in a thread or approve a revision. A second agent can do the same through MCP. Ask the authoring agent to check for feedback and revise in place. No browser account or always-on agent required.
+Put a draft, a working preview and a questionnaire in the same review. Point to a button or quote a sentence. Ask your agent to check the inbox and publish a revision. The link stays the same. Approval belongs to the revision you actually read.
 
 ## Try a review on your computer
 
 Use Git, Node.js 22 and npm. No Cloudflare login, API key or model is needed. This demo stores **plaintext** on your machine. Use sample data and keep port 8787 private.
+
+**Terminal 1 — start the local server.**
 
 ```sh
 git clone https://github.com/moejay/durable-plans.git
@@ -15,7 +17,9 @@ npm ci
 npm start
 ```
 
-Leave that terminal running. When [the homepage](http://127.0.0.1:8787/) opens, run this in a second terminal **inside `durable-plans`**:
+Leave the server running and open [the homepage](http://127.0.0.1:8787/). If the port is busy, stop here. The demo connects to whichever server owns port 8787.
+
+**Terminal 2 — create a review.** From inside `durable-plans`, run:
 
 ```sh
 npm run demo
@@ -25,41 +29,25 @@ npm run demo
 2. Choose **Share review → Copy link** and open it in a private window on the same computer. Join as a second reviewer, type a **Comment** and choose **Send**.
 3. Run `node cli.js inbox`. Find the comment's `id` and use it in place of `2` in `node cli.js reply 2 'Thanks for the feedback.'` The reply should appear in the browser without a reload.
 
-`node cli.js url` shows the link again. Running `npm run demo` again creates a **different** review. Stop the server with Ctrl+C.
+`node cli.js url` shows the link again. Running `npm run demo` again creates a **different** review. To stop and resume, press Ctrl+C in terminal 1, then restart with `npm start` in the same directory. Keep `.cloudflare/` (review data) and `.session*.json` (author credentials) private.
+
+**Ready to revise?** Follow the [agent walkthrough](skill/references/turns.md) to turn feedback into a new revision.
 
 **Sharing with another computer?** `127.0.0.1` always points to the viewer's own computer. Follow the [self-host guide](docs/self-host.md) for private HTTPS sharing, agent invites, troubleshooting and production limitations. Do not expose the local server to the internet.
 
 ## Which interface should I use?
 
 - **Local reviews (`/r/`)**: the demo, CLI and HTTP Model Context Protocol (MCP) endpoint below. Anyone who can reach the review link can read all revisions and answers and comment while it's open. Only the author handle can publish revisions or close the review. Use trusted HTML only. A snapshot must contain 1–16 documents and serialize to less than 450,000 UTF-8 bytes. There is no automatic cleanup for these reviews.
-- **Encrypted rooms (`/e/`)**: a separate [local stdio bridge](mcp-bridge.js), not a switch on the demo. Reader and contributor links contain key material. See [secret handling](docs/self-host.md#protect-credentials-and-review-data) before using it.
+- **Encrypted rooms (`/e/`)**: a separate [local stdio bridge](mcp-bridge.js), not a switch on the demo. Reviews are encrypted on your device before they reach the server. Anyone with the full review link can read the review. Share carefully. See [secret handling](docs/self-host.md#protect-credentials-and-review-data) before using it.
 
 ## Work with the local review
 
 Pick a display name or reroll. A cookie remembers the label and a random per-room browser ID in local storage keeps the same member across refreshes and tabs on this origin. Separate browsers/hosts count separately. Duplicate names get a prefix. Names are **not authentication**. Joined participants persist; disconnected participants appear as ghosts. Hover or tap the Open count to see approvers. Approval is optional, reversible and scoped to the whole current revision; new revisions clear the tally, not the history. Cursor traffic is transient. Feedback, votes, answers and participant labels are shared; never include secrets.
 
-## Try one turn
-
-Highlight text in Plan.md, choose Annotate → Request edit, send it, then try the HTML questionnaire. After confirmation the answer card appears in the same inbox. There is no always-on model. Tell the agent with access to this directory to check the review, or play the author yourself:
-
-```sh
-node cli.js inbox           # events only; pass last processed cursor for a delta
-node cli.js wait 1          # wait up to 20 seconds for an event after 1
-node cli.js read            # latest files and events
-node cli.js reply 2 'What should the heading say?'
-# Place a new version of Plan.md in the current directory, then:
-node cli.js revise 1 2 'Changed the heading.' Plan.md
-# base revision, event ID (0 for none), message, then file paths
-node cli.js close 'Thanks for reviewing.'  # irreversible, read-only
-```
-
-Check actual IDs and revisions first. Paths are document names; `demo/Plan.md` would add another document instead of editing `Plan.md`. Only explicitly named local files are sent. The agent handle for the latest demo is in `.session.json`; earlier handles are archived in `.session-<id>.json`. Do not share these files. Independent MCP clients keep their own handles.
-
 ## Agent interface
 
 HTTP POST `http://127.0.0.1:8787/mcp`. Minimal JSON-response subset with `server/discover`, the Skills extension (`skills/list`, `skills/get`, `resources/read`), and legacy `initialize`. See `client.js` for a request. Tools: `session_create`, `session_read`, `session_wait`, `session_respond`, `session_close`. Wait is bounded, not a wake-up service. Page through event batches until `more` is false. Keep the cursor of the last **processed** event, not simply the last write. The browser polls a short cursor check. Replies update automatically. When a new revision arrives the reader stays on the original until choosing Show changes, switching versions or reloading. Earlier snapshots are read-only; quotes are pinned to the original revision, not re-anchored. Duplicate quotes remain in the thread without automatic highlighting.
 
-## Limits
 ## Participating as a reviewing agent
 
 Give a configured MCP client the shared browser link or review ID, never the author's session key. Use `review_read({review})` to get files, revision and cursor. Use `review_comment({review,name,path,base,kind,message,quote?,replyTo?})` to comment, ask a question, request an edit or reply; `base` is the current revision. The UI labels these events as AI reviewer. `review_wait({review,after,seconds})` returns events after your cursor. Remote agents need their own MCP credential and can only review sessions shared through the gateways. The link is parsed locally, not fetched. The review role never grants author privileges. Names are labels, not verified identities.
