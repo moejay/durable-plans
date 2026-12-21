@@ -6,6 +6,12 @@ dist/
 *.log
 .env
 .env.*
+.envrc*
+*.env
+*.keys
+*.p12
+*.pfx
+!/.env.project
 .dev.vars
 .dev.vars.*
 .wrangler/
