@@ -39,6 +39,10 @@ try {
   const names = ['ADMIN_SECRET', 'CF_TURNSTILE_SECRET', 'DURABLE_PLANS_KEY', 'DOTENV_PRIVATE_KEY_PROJECT'];
   const dummy = 'policy-output-canary';
   for (const [name, data, expected] of [
+    ['launch.sh', `env ${names[0]}=${dummy} node app.js`, 1],
+    ['launch.sh', `MODE=test ${names[1]}="${dummy}" node app.js`, 1],
+    ['launch.sh', `setup && env '${names[2]}=${dummy}' node app.js`, 1],
+    ['launch.sh', `env -u ${names[0]} node app.js`, 0],
     ['config.json', JSON.stringify({ [names[0]]: dummy }), 1],
     ['config.json', JSON.stringify({ nested: [{ [names[1]]: dummy }] }), 1],
     ['config.json', `{"ADMIN\\u005fSECRET":"${dummy}"}`, 1],

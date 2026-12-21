@@ -31,7 +31,8 @@ const git = (...args) => execFileSync('git', args, {
   stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024,
 });
 const forbidden = /(?:^|\/)(?:\.env|\.dev\.vars|id_(?:rsa|dsa|ecdsa|ed25519))|\.(?:env|pem|key|keys|p12|pfx)(?:$|[./])/i;
-const privateMaterial = /-----BEGIN [^-\n]*PRIVATE KEY-----|\bDOTENV_PRIVATE_KEY\w*['"]?\s*[:=]|^\s*(?:export\s+)?(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET)\s*=/im;
+// Assignments can follow env, other assignments or shell operators mid-line.
+const privateMaterial = /-----BEGIN [^-\n]*PRIVATE KEY-----|\bDOTENV_PRIVATE_KEY\w*['"]?\s*[:=]|\b(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET)\b['"]?\s*\+?=/i;
 const approved = 'eb650e64c04fd5eac92f48019f1f428ca4e8b8156c91bbde06caecba659dbda9';
 
 function check() {
