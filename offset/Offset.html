@@ -1,0 +1,414 @@
+<!doctype html>
+<html lang="en">
+  <meta charset="utf-8" /><meta
+    name="viewport"
+    content="width=device-width,initial-scale=1"
+  /><title>Offset · Durable Pair</title
+  ><link rel="stylesheet" href="tokens.css" /><style>
+    @font-face {
+      font-family: Manrope;
+      font-weight: 200 800;
+      src: url(Manrope-latin.woff2);
+    }
+    * {
+      box-sizing: border-box;
+    }
+    body {
+      margin: 0;
+      color: var(--dp-color-ink);
+      background: var(--dp-color-paper);
+      font:
+        500 16px/1.5 Manrope,
+        Arial,
+        sans-serif;
+    }
+    header {
+      padding: 5vw;
+      background: var(--dp-color-vermilion);
+    }
+    h1 {
+      font-size: clamp(58px, 12vw, 144px);
+      line-height: 1;
+      letter-spacing: -0.086em;
+      margin: 38px 0 16px;
+    }
+    strong {
+      font-size: clamp(22px, 3vw, 36px);
+      letter-spacing: -0.06em;
+      display: flex;
+      align-items: center;
+      gap: 0.375em;
+      font-weight: 800;
+    }
+    strong img {
+      width: 1.5em;
+    }
+    section {
+      padding: 32px 0;
+      border-top: 1px solid;
+      margin: auto;
+      width: 90%;
+      max-width: 960px;
+    }
+    small {
+      font-size: 14px;
+      font-weight: 800;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+    p {
+      max-width: 66ch;
+      margin: 16px 0 24px;
+    }
+    .row,
+    .grid {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 16px;
+      align-items: center;
+    }
+    .grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(115px, 1fr));
+      font-size: 14px;
+    }
+    i {
+      display: block;
+      height: 48px;
+      border: 1px solid var(--dp-color-boundary);
+      margin-bottom: 5px;
+    }
+    .mark img {
+      width: 100%;
+    }
+    .mark {
+      padding: 22px;
+      width: 130px;
+    }
+    .spec {
+      padding: 12px 0;
+      border-top: 1px dotted;
+    }
+    .spec small {
+      text-transform: none;
+      font-weight: 500;
+    }
+    b {
+      display: inline-block;
+      line-height: 1.25;
+      padding: 12px 16px;
+      border: 1px solid var(--dp-color-ink);
+      border-radius: 4px;
+      background: var(--dp-color-ink);
+      color: var(--dp-color-paper);
+    }
+    .outline {
+      background: none;
+      color: var(--dp-color-ink);
+    }
+    .busy {
+      background: var(--dp-color-muted);
+    }
+    .error {
+      color: var(--dp-color-error);
+      border-color: currentColor;
+    }
+    b.field {
+      width: min(100%, 360px);
+      color: var(--dp-color-ink);
+      margin: 6px 0;
+      background: white;
+    }
+    article {
+      background: white;
+      border: 1px solid var(--dp-color-boundary);
+      border-radius: 8px;
+      padding: 24px;
+      max-width: 480px;
+    }
+    mark {
+      background: var(--dp-color-selection);
+      text-decoration: underline;
+    }
+    em {
+      font-style: normal;
+      background: var(--dp-color-vermilion);
+      padding: 2px 5px;
+    }
+  </style>
+  <header>
+    <strong><img src="dp-ink.svg" alt="" />Durable Pair</strong>
+    <h1>Offset.</h1>
+    <small>Design system / Durable Pair</small>
+  </header>
+  <section id="signature">
+    <small>01 / Signature</small>
+    <p>
+      Keep d and p together. Minimum width 24 px; 16 px only for a favicon.
+      Leave a quarter of the mark width clear. In the lockup use Manrope 800,
+      −0.06em tracking, a 1.5em mark and a 0.375em gap. Align centers. Keep it
+      upright except for a standalone poster mark at −12°. Never stretch or add
+      effects.
+    </p>
+    <div class="row">
+      <div
+        class="mark"
+        style="background: var(--dp-color-ink); color: var(--dp-color-paper)"
+      >
+        <img src="dp-paper.svg" alt="" />
+      </div>
+      <div
+        class="mark"
+        style="background: var(--dp-color-paper); color: var(--dp-color-ink)"
+      >
+        <img src="dp-ink.svg" alt="" />
+      </div>
+      <div
+        class="mark"
+        style="
+          background: var(--dp-color-vermilion);
+          color: var(--dp-color-ink);
+        "
+      >
+        <img src="dp-ink.svg" alt="" />
+      </div>
+    </div>
+  </section>
+  <section id="color">
+    <small>02 / Color</small>
+    <p>
+      Lead with vermilion in brand work. Read on paper or white. Ink on
+      vermilion: 5.59:1. Ink on paper: 17.14:1. Paper on vermilion: 3.07:1 —
+      only for large type (24 px or larger) or graphics. Underline links. Pair
+      status colors with labels. Use boundary for essential borders.
+    </p>
+    <div class="grid">
+      <div><i style="background: var(--dp-color-ink)"></i>ink<br />#19150f</div>
+      <div>
+        <i style="background: var(--dp-color-paper)"></i>paper<br />#fff8e5
+      </div>
+      <div>
+        <i style="background: var(--dp-color-vermilion)"></i
+        >vermilion<br />#ff512a
+      </div>
+      <div>
+        <i style="background: var(--dp-color-surface)"></i>surface<br />#ffffff
+      </div>
+      <div>
+        <i style="background: var(--dp-color-muted)"></i>muted<br />#615b50
+      </div>
+      <div>
+        <i style="background: var(--dp-color-boundary)"></i
+        >boundary<br />#898273
+      </div>
+      <div>
+        <i style="background: var(--dp-color-link)"></i>link<br />#a1291b
+      </div>
+      <div>
+        <i style="background: var(--dp-color-resolved)"></i
+        >resolved<br />#206142
+      </div>
+      <div>
+        <i style="background: var(--dp-color-error)"></i>error<br />#8e2a25
+      </div>
+      <div>
+        <i style="background: var(--dp-color-selection)"></i
+        >selection<br />#ffd59c
+      </div>
+    </div>
+  </section>
+  <section id="typography">
+    <small>03 / Typography</small>
+    <p>
+      Manrope variable, Latin subset. Fall back to Arial and native script
+      fonts. Reserve display for campaigns, scaling from 48 to 144 px. Keep
+      reading text at least 16 px and lines near 65 characters. Respect the
+      original typography of reviewed content.
+    </p>
+    <div class="spec">
+      <small>display · 96px / 800 / 1 / -.086em</small>
+      <div
+        style="
+          font-size: min(var(--dp-display-size), 10vw);
+          font-weight: var(--dp-display-weight);
+          line-height: var(--dp-display-leading);
+          letter-spacing: var(--dp-display-tracking);
+        "
+      >
+        Durably pair
+      </div>
+    </div>
+    <div class="spec">
+      <small>title · 36px / 800 / 1.12 / -.045em</small>
+      <div
+        style="
+          font-size: min(var(--dp-title-size), 10vw);
+          font-weight: var(--dp-title-weight);
+          line-height: var(--dp-title-leading);
+          letter-spacing: var(--dp-title-tracking);
+        "
+      >
+        Better in pairs.
+      </div>
+    </div>
+    <div class="spec">
+      <small>section · 24px / 750 / 1.2 / -.035em</small>
+      <div
+        style="
+          font-size: min(var(--dp-section-size), 10vw);
+          font-weight: var(--dp-section-weight);
+          line-height: var(--dp-section-leading);
+          letter-spacing: var(--dp-section-tracking);
+        "
+      >
+        Better in pairs.
+      </div>
+    </div>
+    <div class="spec">
+      <small>body · 16px / 500 / 1.5 / 0</small>
+      <div
+        style="
+          font-size: min(var(--dp-body-size), 10vw);
+          font-weight: var(--dp-body-weight);
+          line-height: var(--dp-body-leading);
+          letter-spacing: var(--dp-body-tracking);
+        "
+      >
+        Better in pairs.
+      </div>
+    </div>
+    <div class="spec">
+      <small>action · 16px / 700 / 1.25 / 0</small>
+      <div
+        style="
+          font-size: min(var(--dp-action-size), 10vw);
+          font-weight: var(--dp-action-weight);
+          line-height: var(--dp-action-leading);
+          letter-spacing: var(--dp-action-tracking);
+        "
+      >
+        Better in pairs.
+      </div>
+    </div>
+    <div class="spec">
+      <small>meta · 14px / 650 / 1.4 / 0</small>
+      <div
+        style="
+          font-size: min(var(--dp-meta-size), 10vw);
+          font-weight: var(--dp-meta-weight);
+          line-height: var(--dp-meta-leading);
+          letter-spacing: var(--dp-meta-tracking);
+        "
+      >
+        Better in pairs.
+      </div>
+    </div>
+  </section>
+  <section id="spacing">
+    <small>04 / Spacing & shape</small>
+    <p>
+      Use 8 px between labels and fields, 12 px between controls, 24 px panel
+      padding and 48 px between groups. Poster: square corners, 5% gutters, 2 px
+      rules. Workspace: 16 px mobile gutters, 32 px wide gutters, 4 px controls,
+      8 px panels, 1 px borders. No decorative shadows.
+    </p>
+    <div class="row">
+      <div>
+        <i style="width: 4px; background: var(--dp-color-vermilion)"></i>4
+      </div>
+      <div>
+        <i style="width: 8px; background: var(--dp-color-vermilion)"></i>8
+      </div>
+      <div>
+        <i style="width: 12px; background: var(--dp-color-vermilion)"></i>12
+      </div>
+      <div>
+        <i style="width: 16px; background: var(--dp-color-vermilion)"></i>16
+      </div>
+      <div>
+        <i style="width: 24px; background: var(--dp-color-vermilion)"></i>24
+      </div>
+      <div>
+        <i style="width: 32px; background: var(--dp-color-vermilion)"></i>32
+      </div>
+      <div>
+        <i style="width: 48px; background: var(--dp-color-vermilion)"></i>48
+      </div>
+      <div>
+        <i style="width: 64px; background: var(--dp-color-vermilion)"></i>64
+      </div>
+      <div>
+        <i style="width: 96px; background: var(--dp-color-vermilion)"></i>96
+      </div>
+    </div>
+  </section>
+  <section id="controls">
+    <small>05 / Controls</small>
+    <p>
+      One primary action per group. Use 44 px minimum targets, 12 × 16 px
+      padding. Hover underlines text. Press shifts 1 px. Focus: 3 px ink ring
+      with 3 px gap; reverse on ink. Disabled controls stay readable. Busy
+      states retain width. Keep field labels visible. Describe errors inline and
+      preserve input.
+    </p>
+    <div class="row">
+      <b>Comment</b><b class="outline">Cancel</b><b class="busy">Sending…</b
+      ><b class="outline error">Delete comment</b>
+    </div>
+    <p>
+      Review link<br /><b class="outline error field">review/</b><br /><span
+        class="error"
+        >Enter the full review link.</span
+      >
+    </p>
+  </section>
+  <section id="review">
+    <small>06 / Review patterns</small>
+    <p>
+      Use an underline, highlight and numbered thread marker together. Repeat
+      that number with the author and role. Name each participant; never rely on
+      color alone. Keep resolution distinct from approval. Approvals name the
+      revision. Offer new versions without switching automatically or losing
+      drafts. Below 760 px, open threads as full-width sheets and return focus
+      to the anchor on close.
+    </p>
+    <article>
+      Send your film by <mark>Friday</mark> <em>01</em>.
+      <hr />
+      <small>01 · Sam · Reviewer</small>
+      <p>Which time zone should I use?</p>
+      <div style="color: var(--dp-color-resolved)">✓ Resolved in v2</div>
+    </article>
+  </section>
+  <section id="motion">
+    <small>07 / Motion & access</small>
+    <p>
+      Controls: 120 ms. Panels: 200 ms. Ease out. Durably pair plans. → docs. →
+      sites. → anything. Hold 1200 ms; fade and shift 0.12em over 210 ms.
+      Reserve the longest width. Stop after one pass. Offer Pause and Replay.
+      Reduced motion starts on anything. Provide a single stable accessible
+      headline. Test keyboard order, Escape, focus return, 320 px and 200% zoom.
+    </p>
+  </section>
+  <section id="voice">
+    <small>08 / Voice</small>
+    <p>
+      Say “Share one review link with people, AI agents or both.” Keep the
+      double meaning in the brand. Use Comment, Reply, Request changes, Resolve
+      and Approve. Keep jokes out of controls, errors and security prompts.
+    </p>
+    <strong>Better in pairs.</strong>
+  </section>
+  <section id="avatars">
+    <small>09 / Team avatars</small>
+    <p>
+      Use the role icon with the paired mark. Keep the agent name visible
+      alongside the avatar.
+    </p>
+    <img
+      style="max-width: 100%"
+      src="avatars/proof.png"
+      alt="Team avatars at 96, 64 and 48 pixels. See the individual assets in avatars/."
+    />
+  </section>
+</html>
