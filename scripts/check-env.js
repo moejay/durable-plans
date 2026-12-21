@@ -4,6 +4,12 @@ import { createHash } from 'node:crypto';
 import { isAlias, isScalar, parseAllDocuments, visit } from 'yaml';
 
 const fixture = 'test/fixtures/dotenvx/.env.project';
+const project = '.env.project';
+// Accept only the exact CLI serialization or its bare literal equivalent.
+function plain(text, name, value) {
+  const line = text.endsWith('\n') ? text.slice(0, -1) : text;
+  return line === `${name}="${value}"` || line === `${name}=${value}`;
+}
 const secretName = /^(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET|DOTENV_PRIVATE_KEY\w*)$/i;
 
 // Walk syntax nodes, not expanded objects: inspect every document and mapping
@@ -42,7 +48,7 @@ function check() {
     const [mode, oid, stage] = entry.slice(0, entry.indexOf('\t')).split(' ');
     const name = entry.slice(entry.indexOf('\t') + 1);
     if (stage !== '0') return false;
-    if (name !== fixture && forbidden.test(name)) return false;
+    if (name !== fixture && name !== project && forbidden.test(name)) return false;
     if (mode === '160000') continue;
     const blob = git('cat-file', 'blob', oid);
     const text = blob.toString().replaceAll('\0', '');
@@ -50,11 +56,20 @@ function check() {
     // YAML also accepts non-JSON syntax. Validate JSON before walking its nodes.
     if (/\.json$/i.test(name)) JSON.parse(text);
     if (/\.(?:json|ya?ml)$/i.test(name) && !safeConfig(text)) return false;
-    if (name === fixture) {
-      if (mode !== '100644' || !/^DOTENV_PUBLIC_KEY_PROJECT="0[23][a-f0-9]{64}"\nDURABLE_PLANS_ORIGIN=encrypted:[A-Za-z0-9+/]{132,}={0,2}\n$/.test(text)) return false;
-      // No decryption in CI. Require explicit review even for opaque substitutions.
-      if (createHash('sha256').update(blob).digest('hex') !== approved) return false;
-      found = true;
+    if (name === project || name === fixture) {
+      if (mode !== '100644' || !blob.equals(Buffer.from(text))) return false;
+      if (name === project) {
+        if (!plain(text, 'DURABLE_PLANS_ORIGIN', 'http://127.0.0.1:8787')) return false;
+      } else {
+        // Freeze both original fixture lines, including their terminating LF.
+        const lines = text.split('\n');
+        const pinned = lines.slice(0, 2).join('\n') + '\n';
+        if (!/^DOTENV_PUBLIC_KEY_PROJECT="0[23][a-f0-9]{64}"\nDURABLE_PLANS_ORIGIN=encrypted:[A-Za-z0-9+/]{132,}={0,2}\n$/.test(pinned)) return false;
+        if (lines.length < 3 || createHash('sha256').update(pinned).digest('hex') !== approved) return false;
+        const extra = lines.slice(2).join('\n');
+        if (extra && !plain(extra, 'LAN_IP', '127.0.0.1')) return false;
+        found = true;
+      }
     }
   }
   return found;

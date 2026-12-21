@@ -17,7 +17,7 @@ try {
   const origin = 'http://127.0.0.1:8787';
   const path = join(cwd, file);
   writeFileSync(path, `DURABLE_PLANS_ORIGIN=${origin}\n`, { mode: 0o600 });
-  const check = ['run', '--strict', '-f', file, '--', process.execPath, '-e',
+  const check = ['run', '--quiet', '--strict', '--redact', '-f', file, '--', process.execPath, '-e',
     `process.exit(process.env.DURABLE_PLANS_ORIGIN === '${origin}' ? 0 : 2)`];
   if (run('encrypt', '-f', file) !== 0) throw Error('Encryption failed');
   // Mirror the two-line tracked format without dotenvx banner comments.

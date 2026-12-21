@@ -15,3 +15,16 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/check-env.js
       - run: npm run env:test
+      # Exercise the reviewed interface separately until #4 lands.
+      - uses: actions/checkout@v4
+        with:
+          ref: 2c914287ac3ce3234f9c7ab9c8aad8375b0db483
+          path: node_modules/bridge-contract
+          persist-credentials: false
+          sparse-checkout: |
+            mcp-bridge.js
+            store.js
+            crypto.js
+            package.json
+          sparse-checkout-cone-mode: false
+      - run: node scripts/env-launch-test.js node_modules/bridge-contract/mcp-bridge.js

@@ -13,8 +13,25 @@ Use Node 22 and `npm ci` (dotenvx pinned in devDependencies and lockfile). In a 
 
 `test/fixtures/dotenvx/.env.project` contains an encrypted loopback origin. Its disposable private key was destroyed. There is no recoverable recipient or provisioned team configuration. Never use this public key for secrets. Local use relies on the built-in default. `npm run env:test` creates a separate temporary example, checks injection and missing-key failure, then removes it.
 
-Keep operational launchers and root env files out of this bootstrap. Before introducing team configuration, authorized maintainers must approve a new recipient and custodian, escrow the fresh private key in an approved secret manager and verify recovery privately. Require separate crypto and QA review. Keep client credentials in restricted process injection and Worker secrets in the platform secret store, never in PR CI.
+No operational launcher or team secret file is supplied. Before introducing team configuration, authorized maintainers must approve a new recipient and custodian, escrow the fresh private key in an approved secret manager and verify recovery privately. Require separate crypto and QA review. Keep client credentials in restricted process injection and Worker secrets in the platform secret store, never in PR CI.
+
+## Plain settings and launcher contract
+
+- Root `.env.project` (optional, local project only): exactly `DURABLE_PLANS_ORIGIN` at the built-in loopback origin. From a clean project directory use `node_modules/.bin/dotenvx set --plain -f .env.project DURABLE_PLANS_ORIGIN http://127.0.0.1:8787`.
+- `test/fixtures/dotenvx/.env.project` (never launch): the original public key and encrypted origin remain byte-pinned. Only an optional trailing `LAN_IP` set to IPv4 loopback (`127.0.0.1`) is permitted to exercise mixed plain/encrypted storage. Use disposable copies only.
+
+Plain lines accept the CLI's double quotes or the exact bare literal, with optional final LF. No comments, expansion, duplicates, extra names or alternative destinations. No staging or production environment is approved. Adding one requires separate review of both its allowed settings and its independent launcher pin.
+
+For the #4 bridge only, the trusted local launcher contract is:
+
+```sh
+node_modules/.bin/dotenvx run --quiet --strict --redact -f .env.project -- durable-plans-mcp --approved-origin http://127.0.0.1:8787
+```
+
+Use trusted executables, a reviewed file and a sanitized process environment. Never construct the approval argument from dotenvx, the file, or an inherited variable. Inherited values can win; do not override them silently. The bridge must compare its effective service origin to the independent literal before starting stdio or sending credentials. Do not use an older bridge or retry without the pin. Keep diagnostics off stdout; redaction is not a substitute for secret isolation.
+
+Run `node scripts/env-launch-test.js /path/to/trusted-checkout/mcp-bridge.js` against #4 at `2c914287ac3ce3234f9c7ab9c8aad8375b0db483` as in CI. It uses a disposable home and canary, blocks bridge network attempts, and checks JSON-RPC output and silent stdout on rejection.
 
 ## Policy
 
-After `npm ci`, the hook and CI inspect the Git index, not unstaged files. Only the exact pinned fixture is exempt from the env filename ban. Checks reject key files, private PEM headers, known shell secret assignments and known secret mapping keys anywhere in JSON or YAML (.json, .yaml, .yml), even if empty. Use lists of names for inventories. Malformed documents and complex mapping keys fail closed. These checks are not general secret detection or proof of decryption. Review staged changes privately before pushing; CI cannot undo a leak. If exposed, revoke and rotate first, then coordinate incident cleanup.
+After `npm ci`, the hook and CI inspect the Git index, not unstaged files. Only the two paths below are exempt from the env filename ban. Checks reject key files, private PEM headers, known shell secret assignments and known secret mapping keys anywhere in JSON or YAML (.json, .yaml, .yml), even if empty. Use lists of names for inventories. Malformed documents and complex mapping keys fail closed. These checks are not general secret detection or proof of decryption. Review staged changes privately before pushing; CI cannot undo a leak. If exposed, revoke and rotate first, then coordinate incident cleanup.

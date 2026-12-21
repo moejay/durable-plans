@@ -36,7 +36,41 @@ try {
     git('rm', '-f', name);
   }
   check(0);
+  const origin = 'http://127.0.0.1:8787';
+  const project = '.env.project';
+  const setting = 'DURABLE_PLANS_ORIGIN';
+  const setPlain = (path, key, value) => {
+    assert.equal(spawnSync(resolve('node_modules/.bin/dotenvx'),
+      ['set', '--plain', '-f', path, key, value], opts).status, 0);
+    git('add', '-f', path);
+    check(0);
+  };
+  setPlain(project, setting, origin);
+  setPlain(file, 'LAN_IP', '127.0.0.1'); // mixed: pinned encryption + plain
+  const mixed = readFileSync(join(cwd, file), 'utf8');
+  for (const bad of [mixed + 'LAN_IP=127.0.0.1\n', mixed.replace('127.0.0.1', '0.0.0.0'),
+    mixed.replace('encrypted:', 'encrypted:A'), mixed + 'UNKNOWN=1\n']) {
+    write(file, bad);
+    git('add', file);
+    check(1);
+  }
+  write(file, approved);
+  git('add', file);
+  const assignment = `${setting}=${origin}\n`;
+  write(project, assignment);
+  git('add', project);
+  check(0);
   const names = ['ADMIN_SECRET', 'CF_TURNSTILE_SECRET', 'DURABLE_PLANS_KEY', 'DOTENV_PRIVATE_KEY_PROJECT'];
+  for (const bad of [assignment.repeat(2), 'UNKNOWN=1', 'LAN_IP=127.0.0.1',
+    ...names.map(name => `${assignment}${name}=dummy`),
+    ...['https://example.invalid', origin + '/', origin + '@example.invalid',
+      'http://127.0.0.1:8788', '${OTHER}', '$(false)', 'encrypted:dummy', origin + '\0']
+      .map(value => `${setting}=${value}`)]) {
+    write(project, bad);
+    git('add', project);
+    check(1);
+  }
+  git('rm', '-f', project);
   const dummy = 'policy-output-canary';
   for (const [name, data, expected] of [
     ['launch.sh', `env ${names[0]}=${dummy} node app.js`, 1],
