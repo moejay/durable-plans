@@ -307,8 +307,8 @@ export class EncryptedRoom extends DurableObject {
       let payload = 0;
       const events = [];
       for (let i = after + 1; i <= end; i++) {
-        const ev = kv.get("ev:" + i);
-        if (!ev.header) Object.assign(ev, revision(kv, ev.revision));
+        const stored = kv.get("ev:" + i);
+        const ev = stored.header ? stored : { ...revision(kv, stored.revision), ...stored };
         payload += ev.ciphertext.length;
         if (payload > 4 * 1024 * 1024) {
           end = i - 1;
@@ -363,7 +363,7 @@ export class EncryptedRoom extends DurableObject {
         this.ctx.storage.transactionSync(() => {
           kv.put("revoked", revoked);
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         this.closeAll(4001, "Revoked", target);
@@ -381,7 +381,7 @@ export class EncryptedRoom extends DurableObject {
         const cursor = ++m.cursor;
         this.ctx.storage.transactionSync(() => {
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         await this.ctx.storage.setAlarm(m.expiresAt);
@@ -412,7 +412,7 @@ export class EncryptedRoom extends DurableObject {
       m.bytes += bytes;
       this.ctx.storage.transactionSync(() => {
         kv.put("meta", m);
-        kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+        kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
         kv.put("seen:" + env.header.msgId, 1);
       });
       this.wake();
