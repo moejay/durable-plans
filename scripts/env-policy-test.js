@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, symlinkSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -9,11 +9,13 @@ const opts = { cwd, env: { PATH: process.env.PATH, HOME: cwd }, stdio: 'ignore' 
 const git = (...args) => execFileSync('git', args, opts);
 const check = expected => assert.equal(spawnSync(process.execPath,
   [resolve('scripts/check-env.js')], opts).status, expected);
-const file = '.env.project';
+const file = 'test/fixtures/dotenvx/.env.project';
 const approved = readFileSync(file);
 const write = (name, data) => writeFileSync(join(cwd, name), data);
 try {
   git('init', '-q');
+  mkdirSync(join(cwd, 'test/fixtures/dotenvx'), { recursive: true });
+  symlinkSync(resolve('scripts'), join(cwd, 'scripts'), 'dir');
   write(file, approved);
   git('add', '-f', file);
   write(file, 'DURABLE_PLANS_ORIGIN=localhost');
@@ -23,7 +25,7 @@ try {
   check(1);
   git('add', file);
   for (const [name, marker] of [
-    ['.env.keys', ''], ['.dev.vars', ''], ['backup.key', ''],
+    ['.env.project', approved], ['.env.keys', ''], ['.dev.vars', ''], ['backup.key', ''],
     ['notes', 'DOTENV_PRIVATE_' + 'KEY_PROJECT='],
     ['notes', '-----BE' + 'GIN PRIVATE KEY-----'],
     ['notes', 'ADMIN_' + 'SECRET='],
@@ -34,7 +36,38 @@ try {
     git('rm', '-f', name);
   }
   check(0);
-  console.log('Isolated index policy tests passed');
+  const names = ['ADMIN_SECRET', 'CF_TURNSTILE_SECRET', 'DURABLE_PLANS_KEY', 'DOTENV_PRIVATE_KEY_PROJECT'];
+  const dummy = 'policy-output-canary';
+  for (const [name, data, expected] of [
+    ['config.json', JSON.stringify({ [names[0]]: dummy }), 1],
+    ['config.json', JSON.stringify({ nested: [{ [names[1]]: dummy }] }), 1],
+    ['config.json', `{"ADMIN\\u005fSECRET":"${dummy}"}`, 1],
+    ['config.yml', `outer:\n  - '${names[2]}': |\n      ${dummy}`, 1],
+    ['config.yaml', `outer: {"${names[0]}": "${dummy}"}`, 1],
+    ['config.yaml', `---\nok: true\n---\n${names[1]}: ${dummy}`, 1],
+    ['config.yaml', `outer: [${dummy}`, 1],
+    ['config.json', JSON.stringify({ inventory: names }), 0],
+    ['config.yml', names.map(key => `- '${key}'`).join('\n'), 0],
+  ]) {
+    write(name, data);
+    git('add', '-f', name);
+    for (const [cmd, args] of [
+      [resolve('.githooks/pre-commit'), []],
+      [process.execPath, ['scripts/check-env.js']],
+    ]) {
+      // Hide the staged contents for the hook; restore the index copy for CI.
+      if (args.length) git('checkout-index', '-f', '--', name);
+      else write(name, expected ? '{}' : 'invalid: [');
+      const result = spawnSync(cmd, args, { ...opts, stdio: 'pipe', encoding: 'utf8' });
+      assert.equal(result.status, expected, `Unexpected policy verdict for ${name}`);
+      const output = result.stdout + result.stderr;
+      assert.ok(output === (expected
+        ? 'Environment policy failed: inspect staged files privately; see docs/environment.md.\n'
+        : 'Staged environment policy passed\n'), 'Unexpected policy output');
+    }
+    git('rm', '-f', name);
+  }
+  console.log('Isolated index, hook and CI policy tests passed');
 } finally {
   rmSync(cwd, { recursive: true, force: true });
 }

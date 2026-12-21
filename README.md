@@ -8,7 +8,7 @@ This checkout is for local development and trusted private networks. It is not a
 
 ## Run locally
 
-No dotenvx key is needed. See [project configuration](docs/environment.md) for the name-only inventory, commit hook and optional encrypted MCP configuration.
+No dotenvx key is needed. See [project configuration](docs/environment.md) for the name-only inventory, commit hook and disposable dotenvx test fixture (not team configuration).
 
 Node 22+ and npm. `npm ci` then `npm start` (binds 127.0.0.1:8787). In a second terminal, `npm run demo` creates a fresh three-file review through MCP. `node cli.js url` reprints the current demo link. To run integration tests against the running server use `npm test`; tests create separate sessions. Restart with `npm start` after source edits; keep `.cloudflare/` for persisted reviews. The build generates a self-contained UI and a skill manifest from `skill/`.
 

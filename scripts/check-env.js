@@ -1,6 +1,31 @@
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 
+import { isAlias, isScalar, parseAllDocuments, visit } from 'yaml';
+
+const fixture = 'test/fixtures/dotenvx/.env.project';
+const secretName = /^(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET|DOTENV_PRIVATE_KEY\w*)$/i;
+
+// Walk syntax nodes, not expanded objects: inspect every document and mapping
+// (including JSON flow syntax), without expanding aliases or logging diagnostics.
+function safeConfig(text) {
+  for (const doc of parseAllDocuments(text, { logLevel: 'silent', prettyErrors: false })) {
+    if (doc.errors.length) return false;
+    let safe = true;
+    visit(doc, {
+      Pair(_, pair) {
+        const key = isAlias(pair.key) ? pair.key.resolve(doc) : pair.key;
+        if (!isScalar(key) || secretName.test(String(key.value))) {
+          safe = false;
+          return visit.BREAK;
+        }
+      },
+    });
+    if (!safe) return false;
+  }
+  return true;
+}
+
 // Read the index, not working copies (including on a fresh CI checkout).
 const git = (...args) => execFileSync('git', args, {
   stdio: ['ignore', 'pipe', 'ignore'], maxBuffer: 32 * 1024 * 1024,
@@ -16,12 +41,15 @@ function check() {
     const [mode, oid, stage] = entry.slice(0, entry.indexOf('\t')).split(' ');
     const name = entry.slice(entry.indexOf('\t') + 1);
     if (stage !== '0') return false;
-    if (name !== '.env.project' && forbidden.test(name)) return false;
+    if (name !== fixture && forbidden.test(name)) return false;
     if (mode === '160000') continue;
     const blob = git('cat-file', 'blob', oid);
     const text = blob.toString().replaceAll('\0', '');
     if (privateMaterial.test(text)) return false;
-    if (name === '.env.project') {
+    // YAML also accepts non-JSON syntax. Validate JSON before walking its nodes.
+    if (/\.json$/i.test(name)) JSON.parse(text);
+    if (/\.(?:json|ya?ml)$/i.test(name) && !safeConfig(text)) return false;
+    if (name === fixture) {
       if (mode !== '100644' || !/^DOTENV_PUBLIC_KEY_PROJECT="0[23][a-f0-9]{64}"\nDURABLE_PLANS_ORIGIN=encrypted:[A-Za-z0-9+/]{132,}={0,2}\n$/.test(text)) return false;
       // No decryption in CI. Require explicit review even for opaque substitutions.
       if (createHash('sha256').update(blob).digest('hex') !== approved) return false;
