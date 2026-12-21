@@ -42,11 +42,11 @@ function validateWire(env) {
     only(h, ["room", "epoch", "action", "base", "grantId", "targetGrantId", "msgId", "iv", "at"]) &&
     id(h.msgId) && (h.grantId === "author" || id(h.grantId)) &&
     (h.targetGrantId === undefined || id(h.targetGrantId)) &&
-    [h.epoch, h.base, h.at].every(Number.isSafeInteger) &&
+    h.epoch === 1 && [h.base, h.at].every(Number.isSafeInteger) &&
     typeof h.iv === "string" && /^[\w-]{16}$/.test(h.iv) &&
     typeof env.ciphertext === "string" && /^[\w-]{22,}$/.test(env.ciphertext) &&
     (g === undefined || (only(g, ["claims", "sig"]) && only(g.claims, ["room", "id", "pk", "epoch", "role"]) &&
-      digest(g.claims.pk) && Number.isSafeInteger(g.claims.epoch) && g.claims.role === "contributor")),
+      digest(g.claims.pk) && g.claims.epoch === 1 && g.claims.role === "contributor")),
     400, "Invalid encrypted envelope");
 }
 
@@ -241,6 +241,7 @@ export class EncryptedRoom extends DurableObject {
       const limits = TIERS[a.owner.tier];
       ok(bytes <= limits.snapshotBytes, 413, "Encrypted snapshot too large");
       validateWire(env);
+      ok(env.header.base === 0, 400, "Initial revision must have base zero");
       const { role } = await verifyEnvelope(a.pkAuthor, env, a.room);
       ok(role === "author" && env.header.action === "revise", 403, "Creation requires author revision envelope");
       await this.authorize(a.owner);

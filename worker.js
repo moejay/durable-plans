@@ -261,11 +261,21 @@ async function principal(secret, tier, subject) {
   return { tier, accountHash };
 }
 
+function accountReady(secret) {
+  return typeof secret === "string" && secret.trim().length >= 32;
+}
+
+function turnstileReady(env) {
+  return accountReady(env.ACCOUNT_HASH_SECRET) &&
+    [env.CF_TURNSTILE_SITE_KEY, env.CF_TURNSTILE_SECRET].every(
+      value => typeof value === "string" && value.trim().length > 0);
+}
+
 async function issueKey(req, env, controlCall) {
   const unavailable = () => reject(503, "Verification unavailable");
   const denied = () => reject(403, "Verification failed");
   const secret = env.ACCOUNT_HASH_SECRET;
-  if (typeof secret !== "string" || secret.length < 32) return unavailable();
+  if (!accountReady(secret)) return unavailable();
   const body = await boundedJSON(req, 4096).catch(() => null);
   if (!body || Object.keys(body).length !== 1) return denied();
   try {
@@ -291,7 +301,7 @@ async function issueKey(req, env, controlCall) {
       owner = await principal(secret, "github", user.id);
     } else {
       const ip = req.headers.get("CF-Connecting-IP");
-      if (!env.CF_TURNSTILE_SECRET || !ip) return unavailable();
+      if (!turnstileReady(env) || !ip) return unavailable();
       const token = body.botToken;
       if (typeof token !== "string" || !token || token.length > 2048) return denied();
       const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
@@ -334,7 +344,7 @@ export default {
       return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     };
     if (url.pathname === "/api/challenge" && req.method === "GET") {
-      if (!env.CF_TURNSTILE_SITE_KEY || !env.CF_TURNSTILE_SECRET || !env.ACCOUNT_HASH_SECRET)
+      if (!turnstileReady(env))
         return reject(503, "Verification unavailable");
       return Response.json({ mode: "turnstile", siteKey: env.CF_TURNSTILE_SITE_KEY }, { headers });
     }
