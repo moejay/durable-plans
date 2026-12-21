@@ -346,7 +346,7 @@ async function load(version) {
       );
     }
     state = next;
-    document.title = state.title + " · Durable Plans";
+    document.title = state.title + " · Durable Pair";
     $("#title").textContent = state.title;
     roster(state);
     const sel = $("#version");
