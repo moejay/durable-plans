@@ -6,6 +6,10 @@
   "workers_dev": false,
   "preview_urls": false,
   "observability": {"enabled": false},
-  "durable_objects": {"bindings":[{"name":"SESSIONS","class_name":"Session"}]},
-  "migrations": [{"tag":"v1","new_sqlite_classes":["Session"]}]
+  "durable_objects": {"bindings":[
+    {"name":"SESSIONS","class_name":"Session"},
+    {"name":"ROOMS","class_name":"EncryptedRoom"},
+    {"name":"CONTROL","class_name":"CloudControl"}
+  ]},
+  "migrations": [{"tag":"v1","new_sqlite_classes":["Session","EncryptedRoom","CloudControl"]}]
 }

@@ -11,9 +11,13 @@ export function reviewServer(origin,allowed=()=>true){
   if(id!==null && !/^[0-9a-f-]{36}$/.test(id))throw Error('Invalid review ID');
   const path=id?'/r/'+id:'/';
   function route(url){
-    if(url.split('?')[0]==='/')return 'home';
+    const clean=url.split('?')[0];
+    if(clean==='/')return 'home';
     if(url==='/review.js')return 'bridge';
-    const match=/^\/r\/([0-9a-f-]{36})(?:\/(view|check|feedback|live))?$/.exec(url.split('?')[0]);
+    if(/^\/api\/(challenge|keys|report)$/.test(clean))return 'api';
+    const ematch=/^\/e\/([0-9a-f-]{36})(?:\/(create|view|check|wait|envelope|live))?$/.exec(clean);
+    if(ematch)return ematch[2]==='live'?'live':ematch[2]||'epage';
+    const match=/^\/r\/([0-9a-f-]{36})(?:\/(view|check|feedback|live))?$/.exec(clean);
     if(!match || (match[1]!==id && !ownerOf(match[1])))return null;
     return match[2] || 'page';
   }
@@ -28,13 +32,17 @@ export function reviewServer(origin,allowed=()=>true){
       if(origin.startsWith('http:')&&req.headers.host!==new URL(origin).host)return deny(403);
       if(req.url==='/mcp')return await remoteMcp(req,res,origin,id);
       const op=route(req.url);
-      if(!op||op==='live'||req.method!==(op==='feedback'?'POST':'GET'))return deny(404);
+      const postOps=new Set(['feedback','create','envelope','api']);
+      const isChallenge=req.url.split('?')[0]==='/api/challenge';
+      if(!op||op==='live'||(isChallenge?req.method!=='GET':req.method!==(postOps.has(op)?'POST':'GET')))return deny(404);
       const opts={method:req.method,headers:{}};
+      for(const h of ['x-read-token','authorization'])if(req.headers[h])opts.headers[h]=req.headers[h];
       if(req.method==='POST'){
         if(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))return deny(403);
         const chunks=[];let size=0;
-        for await(const chunk of req){size+=chunk.length;if(size>65536)return deny(413);chunks.push(chunk)}
-        opts.body=Buffer.concat(chunks);opts.headers={'Content-Type':'application/json',Origin:local};
+        const max=op==='create'||op==='envelope'?700000:65536;
+        for await(const chunk of req){size+=chunk.length;if(size>max)return deny(413);chunks.push(chunk)}
+        opts.body=Buffer.concat(chunks);opts.headers={...opts.headers,'Content-Type':'application/json',Origin:local};
       }
       const r=await fetch(local+req.url,{...opts,redirect:'error',signal:AbortSignal.timeout(7000)});
       res.statusCode=r.status;

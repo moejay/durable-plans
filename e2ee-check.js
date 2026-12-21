@@ -1,0 +1,243 @@
+// End-to-end verification of E2EE Durable Plans on live workerd:
+// Self-serve keys -> stdio MCP bridge -> zero-knowledge DO storage -> Chromium contributor/reader -> AI reviewer -> v2 -> revoke -> pause -> delete.
+import assert from "node:assert/strict";
+import { spawn } from "node:child_process";
+import { createInterface } from "node:readline";
+import { mkdtempSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { chromium } from "playwright-core";
+import { deriveRoomKeys, parseLink } from "./crypto.js";
+
+const ORIGIN = "http://127.0.0.1:8787";
+const tempHome = mkdtempSync(join(tmpdir(), "dp-e2ee-"));
+
+function spawnMcp(envExtra = {}) {
+  const proc = spawn("node", ["mcp-bridge.js"], {
+    env: { ...process.env, DURABLE_PLANS_ORIGIN: ORIGIN, DURABLE_PLANS_HOME: tempHome, ...envExtra },
+    stdio: ["pipe", "pipe", "inherit"],
+  });
+  const rl = createInterface({ input: proc.stdout });
+  let nextId = 1;
+  const pending = new Map();
+  rl.on("line", (line) => {
+    const msg = JSON.parse(line);
+    const fn = pending.get(msg.id);
+    if (fn) {
+      pending.delete(msg.id);
+      fn(msg);
+    }
+  });
+  const rpc = (method, params = {}) =>
+    new Promise((resolve, reject) => {
+      const id = nextId++;
+      const timer = setTimeout(() => reject(Error(`MCP timeout: ${method}`)), 10_000);
+      pending.set(id, (msg) => {
+        clearTimeout(timer);
+        if (msg.error) reject(Error(msg.error.message));
+        else resolve(msg.result);
+      });
+      proc.stdin.write(JSON.stringify({ jsonrpc: "2.0", id, method, params }) + "\n");
+    });
+  const tool = async (name, args = {}) => {
+    const res = await rpc("tools/call", { name, arguments: args });
+    const text = res.content[0].text;
+    if (res.isError) throw Error(text);
+    return JSON.parse(text);
+  };
+  return { rpc, tool, close: () => proc.kill() };
+}
+
+let authorMcp, reviewerMcp, browser;
+try {
+  // 1. Self-serve bot challenge & API key issuance
+  const ch = await (await fetch(`${ORIGIN}/api/challenge`)).json();
+  assert.ok(ch.challenge.startsWith("bot_"));
+  const keyRes = await (
+    await fetch(`${ORIGIN}/api/keys`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ botToken: ch.challenge }),
+    })
+  ).json();
+  assert.ok(keyRes.key.startsWith("dp_live_"));
+  // Reusing the same bot token must fail
+  const reuse = await fetch(`${ORIGIN}/api/keys`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ botToken: ch.challenge }),
+  });
+  assert.equal(reuse.status, 403);
+  console.log("1. Self-serve bot-checked API key issuance & single-use token passed");
+
+  // 2. Author stdio MCP creates encrypted room
+  authorMcp = spawnMcp({ DURABLE_PLANS_KEY: keyRes.key });
+  const init = await authorMcp.rpc("initialize", { protocolVersion: "2025-11-25" });
+  assert.equal(init.serverInfo.name, "durable-plans-mcp");
+  const { tools } = await authorMcp.rpc("tools/list");
+  assert.equal(tools.length, 12);
+
+  const secretTitle = "Top Secret E2EE Checkout Plan";
+  const secretBody = "# Checkout\n\nNever expose **ALPHA-9942** to the server.";
+  const formHtml = `<h1>Quick check</h1><button id="go" type="button">Ship it</button><script>document.getElementById('go').onclick=()=>review.submit({ship:'yes'})</script>`;
+  const created = await authorMcp.tool("session_create", {
+    title: secretTitle,
+    documents: [
+      { path: "Plan.md", content: secretBody },
+      { path: "Check.html", content: formHtml },
+    ],
+  });
+  assert.ok(created.contributorUrl.includes("#v1.c."));
+  assert.ok(created.readerUrl.includes("#v1.r."));
+
+  // Verify zero-knowledge on the server: raw ciphertext has NO plaintext strings
+  const parsedReader = parseLink(created.readerUrl);
+  const { readToken } = await deriveRoomKeys(parsedReader.roomKey);
+  const rawViewText = await (
+    await fetch(`${ORIGIN}/e/${created.id}/view`, { headers: { "X-Read-Token": readToken } })
+  ).text();
+  assert(!rawViewText.includes("ALPHA-9942"), "Plaintext leaked in DO storage!");
+  assert(!rawViewText.includes(secretTitle), "Title leaked in DO storage!");
+  // Wrong read token is rejected
+  const badRead = await fetch(`${ORIGIN}/e/${created.id}/view`, { headers: { "X-Read-Token": "wrong-token-000000" } });
+  assert.equal(badRead.status, 403);
+  console.log("2. Stdio MCP encrypted create + zero-knowledge ciphertext check passed");
+
+  // 3. Chromium Contributor link: decrypt, join, comment, approve, submit HTML form
+  browser = await chromium.launch({ executablePath: "/usr/bin/chromium" });
+  const contribPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  contribPage.setDefaultTimeout(5000);
+  await contribPage.goto(created.contributorUrl);
+  await contribPage.waitForSelector("#title");
+  assert.equal(await contribPage.innerText("#title"), secretTitle);
+  assert.match(await contribPage.innerText("article"), /ALPHA-9942/);
+  await contribPage.fill("#displayName", "Mina");
+  await contribPage.click("#joinButton");
+  await contribPage.fill("#message", "Encrypted human feedback from Mina");
+  await contribPage.click("#send");
+  await contribPage.locator("#feed p", { hasText: "Encrypted human feedback from Mina" }).waitFor();
+  await contribPage.click("#approve");
+  await contribPage.waitForFunction(() => document.querySelector("#status")?.textContent?.includes("1/1"));
+  // Verify ciphertext still contains none of Mina's name or comment
+  const rawAfterComment = await (
+    await fetch(`${ORIGIN}/e/${created.id}/view`, { headers: { "X-Read-Token": readToken } })
+  ).text();
+  assert(!rawAfterComment.includes("Mina"));
+  assert(!rawAfterComment.includes("Encrypted human feedback"));
+  console.log("3. Chromium contributor decrypt, encrypted comment, approval & zero-knowledge check passed");
+
+  // 4. Chromium Reader link: decrypts everything, read-only UI, server rejects forged writes
+  const readerPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
+  readerPage.setDefaultTimeout(5000);
+  await readerPage.goto(created.readerUrl);
+  await readerPage.waitForFunction((t) => document.querySelector("#title")?.textContent === t, secretTitle);
+  await readerPage.locator("#feed p", { hasText: "Encrypted human feedback from Mina" }).waitFor();
+  assert.match(await readerPage.innerText("#closed"), /Read-only encrypted link/);
+  const forged = await fetch(`${ORIGIN}/e/${created.id}/envelope`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Read-Token": readToken },
+    body: JSON.stringify({
+      envelope: { header: { room: created.id, action: "comment", grantId: "author", msgId: "forged-12345" }, ciphertext: "AA", sig: "AA" },
+    }),
+  });
+  assert.equal(forged.status, 400);
+  await readerPage.close();
+  console.log("4. Chromium reader-only decrypt + cryptographic write rejection passed");
+
+  // 5. Second stdio MCP bridge as AI Reviewer
+  reviewerMcp = spawnMcp();
+  const revView = await reviewerMcp.tool("review_read", { review: created.contributorUrl });
+  assert.equal(revView.title, secretTitle);
+  assert.equal(revView.role, "contributor");
+  assert.ok(revView.events.some((e) => e.message === "Encrypted human feedback from Mina"));
+  await reviewerMcp.tool("review_comment", {
+    review: created.contributorUrl,
+    name: "ReviewBot",
+    base: 1,
+    path: "Plan.md",
+    kind: "question",
+    message: "AI reviewer encrypted question",
+  });
+  await assert.rejects(
+    reviewerMcp.tool("review_comment", {
+      review: created.readerUrl,
+      name: "SneakyBot",
+      base: 1,
+      path: "Plan.md",
+      message: "Should fail",
+    }),
+    /Read-only/,
+  );
+  console.log("5. Independent AI reviewer stdio MCP decrypt, comment & reader-link block passed");
+
+  // 6. Author reads decrypted feedback & publishes v2 -> Chromium sees Show changes
+  const authorView = await authorMcp.tool("session_read", { id: created.id });
+  assert.ok(authorView.events.some((e) => e.message === "AI reviewer encrypted question"));
+  await authorMcp.tool("session_respond", {
+    id: created.id,
+    base: 1,
+    message: "Published v2 with BETA-7711",
+    documents: [{ path: "Plan.md", content: "# Checkout v2\n\nUpdated with **BETA-7711**." }],
+  });
+  await contribPage.waitForSelector("#latest", { state: "visible" });
+  await contribPage.click("#latest");
+  await contribPage.waitForFunction(() => document.querySelector("article")?.textContent?.includes("BETA-7711"));
+  console.log("6. Author encrypted v2 publish + browser opt-in Show changes decrypt passed");
+
+  // 7. Revoke contributor link -> further writes rejected by DO
+  await authorMcp.tool("session_revoke", { id: created.id, grantId: created.contributorGrantId });
+  await assert.rejects(
+    reviewerMcp.tool("review_comment", {
+      review: created.contributorUrl,
+      name: "ReviewBot",
+      base: 2,
+      path: "Plan.md",
+      message: "After revoke",
+    }),
+    /revoked/i,
+  );
+  console.log("7. Contributor link revocation enforced by Durable Object passed");
+
+  // 8. Operator room pause & unpause + abuse report
+  const pauseRes = await fetch(`${ORIGIN}/api/admin/pause`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Secret": "local-dev-admin" },
+    body: JSON.stringify({ scope: "room", target: created.id, paused: true }),
+  });
+  assert.equal(pauseRes.status, 200);
+  const pausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
+  assert.equal(pausedCheck.status, 503);
+  await fetch(`${ORIGIN}/api/admin/pause`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Admin-Secret": "local-dev-admin" },
+    body: JSON.stringify({ scope: "room", target: created.id, paused: false }),
+  });
+  const unpausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
+  assert.equal(unpausedCheck.status, 200);
+  const rep = await (
+    await fetch(`${ORIGIN}/api/report`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ room: created.id, reason: "Test abuse report" }),
+    })
+  ).json();
+  assert.equal(rep.received, true);
+  console.log("8. Operator room pause/unpause & private abuse report passed");
+
+  // 9. Author close (7d expiry) & permanent delete
+  const closed = await authorMcp.tool("session_close", { id: created.id, message: "All done" });
+  assert.equal(closed.closed, true);
+  assert.ok(closed.expiresAt <= Date.now() + 7 * 86_400_000 + 5000);
+  const del = await authorMcp.tool("session_delete", { id: created.id });
+  assert.equal(del.deleted, true);
+  const gone = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
+  assert.equal(gone.status, 404);
+  console.log("9. Author close (7d TTL) & immediate permanent delete passed");
+
+  await contribPage.close();
+} finally {
+  authorMcp?.close();
+  reviewerMcp?.close();
+  await browser?.close();
+  rmSync(tempHome, { recursive: true, force: true });
+}

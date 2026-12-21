@@ -1,10 +1,11 @@
 import {roll} from './names.js';
+import {isEncrypted, e2eePresence, markOnline} from './e2ee-client.js';
 const $ = selector => document.querySelector(selector);
 const key='dp-client:'+location.pathname;
 let nonce=Array.from(crypto.getRandomValues(new Uint8Array(16)),b=>b.toString(16).padStart(2,'0')).join('');
 try{nonce=localStorage.getItem(key)||nonce;localStorage.setItem(key,nonce)}catch{}
 export const clientId=nonce;
-let participants=[], selfId, revision=1, closed=false, readOnly=true, participate;
+let participants=[], selfId, revision=1, closed=false, readOnly=true, participate, e2eeMode=null;
 const paper = $('#paper'), layer = $('#pointers'), dialog = $('#identity');
 const profile = $('#profile'), field = $('#displayName'), others = new Map();
 const palette = ['#6a4cb2','#147386','#ad4b1f','#a23869','#3962b3','#08735a','#805512'];
@@ -60,12 +61,12 @@ async function join(value){
   finally{$('#joinButton').disabled=false}
   try{document.cookie = `dp_reviewer=${encodeURIComponent(name)}; Path=/r/; Max-Age=31536000; SameSite=Lax${location.protocol==='https:'?'; Secure':''}`}catch{}
   dialog.close();drawPeople();
-  if(socket?.readyState===1)send({type:'join',name,clientId});else connect();
+  if(socket?.readyState===1)sendPresence({type:'join',name,clientId});else connect();
 }
 export function roster(data){
   if(!data.participants)return;
   participants=data.participants;revision=data.approvals.revision;
-  if('closed' in data){closed=data.closed;readOnly=closed||data.version!==revision}
+  if('closed' in data){closed=data.closed;readOnly=closed||data.version!==revision||data.role==='reader'}
   drawPeople();
 }
 function drawPeople() {
@@ -126,11 +127,17 @@ export function reposition(){
   for(const peer of others.values())draw(peer);
 }
 function send(data){if(socket?.readyState===1&&socket.bufferedAmount<16000)socket.send(JSON.stringify(data))}
+async function sendPresence(data){
+  if(!isEncrypted)return send(data);
+  if(!e2eeMode||socket?.readyState!==1)return;
+  const enc=await e2eeMode.encrypt(data);
+  send({type:'enc',...enc});
+}
 let nextMove, scheduled;
 function queue(point){
   const view=getView?.();if(!view||!others.size)return;
   nextMove={type:'move',path:view.path,version:view.version,...point};
-  if(!scheduled) scheduled=setTimeout(()=>{send(nextMove);scheduled=null},55);
+  if(!scheduled) scheduled=setTimeout(()=>{sendPresence(nextMove);scheduled=null},55);
 }
 function move(e){
   const a=$('article');let block=-1;
@@ -144,10 +151,30 @@ function connect(){
   if(!name||!getView?.()||getView().closed||socket?.readyState<2)return;
   const url=new URL(location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.pathname+='/live';url.search='';url.hash='';
   const ws=socket=new WebSocket(url);
-  ws.onopen=()=>send({type:'join',name,clientId});
-  ws.onmessage=e=>{
+  ws.onopen=async()=>{
+    if(isEncrypted){
+      e2eeMode=await e2eePresence();
+      send({type:'auth',rt:e2eeMode.readToken,grantId:e2eeMode.grantId});
+    }else send({type:'join',name,clientId});
+  };
+  ws.onmessage=async e=>{
     const m=JSON.parse(e.data);
-    if(m.type==='roster'){
+    if(m.type==='ready'&&isEncrypted){
+      retry=1000;$('#people').classList.add('connected');
+      await sendPresence({type:'join',name,clientId});
+      drawPeople();
+    }else if(m.type==='enc'&&isEncrypted&&e2eeMode){
+      try{
+        const p=await e2eeMode.decrypt(m);
+        if(p.type==='join'){add({id:m.id,name:p.name});markOnline(p.clientId,p.name,true);drawPeople()}
+        else if(p.type==='move'){
+          if(!others.has(m.id)&&p.name)add({id:m.id,name:p.name});
+          const peer=others.get(m.id);if(!peer)return;
+          peer.point=p;draw(peer);clearTimeout(peer.expire);
+          peer.expire=setTimeout(()=>{peer.point=null;peer.node.hidden=true},8000);
+        }
+      }catch{}
+    }else if(m.type==='roster'){
       retry=1000;clearPeers();for(const p of m.people)if(p.id!==m.id)add(p);
       $('#people').classList.add('connected');drawPeople();
     }else if(m.type==='join'){add(m);drawPeople()}
@@ -170,6 +197,16 @@ function connect(){
 export function startPresence(view,onChange,post){
   getView=view;changed=onChange;participate=post;
   if(closed)return;
+  if(isEncrypted && readOnly){
+    e2eePresence().then(mode=>{
+      e2eeMode=mode;
+      const url=new URL(location.href);url.protocol=location.protocol==='https:'?'wss:':'ws:';url.pathname+='/live';url.search='';url.hash='';
+      const ws=socket=new WebSocket(url);
+      ws.onopen=()=>send({type:'auth',rt:mode.readToken});
+      ws.onmessage=e=>{const m=JSON.parse(e.data);if(m.type==='changed')changed(m.cursor)};
+    }).catch(()=>{});
+    return;
+  }
   if(name)join(name);else promptName();
   paper.addEventListener('pointermove',move);
   paper.addEventListener('pointerleave',()=>queue({}));

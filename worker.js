@@ -3,6 +3,7 @@ import { data } from "./dist/generated.js";
 import { mcp } from "./mcp.js";
 import {Participants, point} from './participants.js';
 import {reviewerTools} from './review-id.js';
+export { EncryptedRoom, CloudControl } from './cloud-do.js';
 
 const ok = (condition, message) => {
   if (!condition) throw Error(message);
@@ -249,6 +250,83 @@ export default {
       if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid session");
       return (env.SESSIONS ?? ctx.exports.Session).getByName(id).run(op, args);
     };
+    const roomCall = (id, op, args) => {
+      if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid room");
+      return (env.ROOMS ?? ctx.exports.EncryptedRoom).getByName(id).run(op, args);
+    };
+    const controlCall = (op, args) =>
+      (env.CONTROL ?? ctx.exports.CloudControl).getByName("global").run(op, args);
+    const bearerKey = () => {
+      const auth = req.headers.get("Authorization") || "";
+      return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
+    };
+    if (url.pathname === "/api/challenge" && req.method === "GET") {
+      const r = await controlCall("challenge");
+      return Response.json(r.body, { headers, status: r.status });
+    }
+    if (url.pathname === "/api/keys" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const r = await controlCall("issueKey", { botToken: body.botToken });
+      return Response.json(r.body, { headers, status: r.status });
+    }
+    if (url.pathname === "/api/report" && req.method === "POST") {
+      const body = await req.json().catch(() => ({}));
+      const r = await controlCall("report", body);
+      return Response.json(r.body, { headers, status: r.status });
+    }
+    if (url.pathname === "/api/admin/pause" && req.method === "POST") {
+      const secret = env.ADMIN_SECRET || "local-dev-admin";
+      if (req.headers.get("X-Admin-Secret") !== secret) return Response.json({ error: "Forbidden" }, { headers, status: 403 });
+      const body = await req.json().catch(() => ({}));
+      if (body.scope === "room") {
+        const r = await roomCall(body.target, "admin", { action: body.delete ? "delete" : body.paused ? "pause" : "unpause" });
+        return Response.json(r.body, { headers, status: r.status });
+      }
+      const r = await controlCall("pause", body);
+      return Response.json(r.body, { headers, status: r.status });
+    }
+    const ematch = url.pathname.match(/^\/e\/([0-9a-f-]{36})(?:\/(create|view|check|wait|envelope|live))?$/);
+    if (ematch) {
+      const [, eid, eop] = ematch;
+      if (eop === "live") {
+        if (req.method !== "GET" || req.headers.get("Upgrade")?.toLowerCase() !== "websocket")
+          return new Response(null, { status: 403 });
+        return (env.ROOMS ?? ctx.exports.EncryptedRoom).getByName(eid).fetch(req);
+      }
+      if (!eop) {
+        if (req.method !== "GET") return new Response(null, { status: 405 });
+        return new Response(data.page, {
+          headers: {
+            ...headers,
+            "Content-Type": "text/html;charset=utf-8",
+            "Content-Security-Policy":
+              "default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; connect-src 'self'; frame-src http: https: about:; img-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'",
+          },
+        });
+      }
+      const isPost = eop === "create" || eop === "envelope";
+      if (req.method !== (isPost ? "POST" : "GET")) return new Response(null, { status: 405 });
+      const apiKey = bearerKey();
+      if (eop === "create" || apiKey) {
+        const authCheck = await controlCall("checkKey", { key: apiKey, create: eop === "create" });
+        if (authCheck.status !== 200) return Response.json(authCheck.body, { headers, status: authCheck.status });
+      }
+      try {
+        const readToken = req.headers.get("X-Read-Token") || "";
+        const args = isPost
+          ? { ...(await req.json()), room: eid, readToken }
+          : {
+              readToken,
+              version: url.searchParams.has("version") ? Number(url.searchParams.get("version")) : undefined,
+              after: url.searchParams.has("after") ? Number(url.searchParams.get("after")) : undefined,
+              seconds: url.searchParams.has("seconds") ? Number(url.searchParams.get("seconds")) : undefined,
+            };
+        const r = await roomCall(eid, eop, args);
+        return Response.json(r.body, { headers, status: r.status });
+      } catch {
+        return Response.json({ error: "Could not process request" }, { headers, status: 400 });
+      }
+    }
     if (
       req.method === "POST" &&
       (!req.headers.get("content-type")?.startsWith("application/json") ||

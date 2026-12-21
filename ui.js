@@ -2,6 +2,7 @@ import { marked } from "marked";
 import DOMPurify from "dompurify";
 import {startPresence, reviewer, avatar, reposition, clientId, roster} from './presence.js';
 import {answers,pinLabel,toolbar,mountFrame,syncPins,draftPin,revealPin} from './annotations.js';
+import {isEncrypted, e2eeApi, e2eeShareLink} from './e2ee-client.js';
 const $ = (s) => document.querySelector(s),
   paper = $("#paper"),
   side = $("aside"),
@@ -41,6 +42,7 @@ function toast(message) {
   toastTimer = setTimeout(() => (n.hidden = true), 3800);
 }
 async function api(endpoint, body) {
+  if (isEncrypted) return e2eeApi(endpoint, body);
   const res = await fetch(
     location.pathname + "/" + endpoint,
     body
@@ -78,10 +80,12 @@ document.addEventListener('keydown', e => {
 });
 scope.onchange = () => { renderFeed(); feed.scrollTop=0 };
 $('#share').onclick = () => {
-  link.value = location.origin + location.pathname;
-  const audience = ['localhost','127.0.0.1'].includes(location.hostname)
-    ? 'This link works only on this computer. Open the LAN or Tailscale page to share with others.'
-    : `Anyone on ${location.hostname.endsWith('.ts.net')?'this tailnet':'this local network'} with this link can see all files, revisions, feedback and answers.`;
+  link.value = isEncrypted ? e2eeShareLink(false) : location.origin + location.pathname;
+  const audience = isEncrypted
+    ? `End-to-end encrypted (${state?.role || 'reader'} link). The decryption key stays in the #fragment and is never sent to the server.`
+    : ['localhost','127.0.0.1'].includes(location.hostname)
+      ? 'This link works only on this computer. Open the LAN or Tailscale page to share with others.'
+      : `Anyone on ${location.hostname.endsWith('.ts.net')?'this tailnet':'this local network'} with this link can see all files, revisions, feedback and answers.`;
   $('#shareAudience').textContent = audience;
   $('#copyStatus').textContent = '';
   sharing.showModal();link.select();
@@ -305,7 +309,7 @@ function renderFeed() {
     }
     if (e.payload) item.append(answers(e.payload));
     else item.append(el("p", e.message));
-    if (!state.closed && state.version === state.revision) {
+    if (!state.closed && state.version === state.revision && state.role !== 'reader') {
       const b = el("button", "Reply", "link");
       b.onclick = () => {
         if (e.path && e.path !== path && !switchDoc(e.path)) return;
@@ -356,7 +360,8 @@ async function load(version) {
           i === state.version,
         ),
       );
-    const readOnly = state.closed || state.version !== state.revision;
+    const readerLink = state.e2ee && state.role === 'reader';
+    const readOnly = state.closed || state.version !== state.revision || readerLink;
     const older = state.version !== state.revision;
     if (readOnly) $("#annotate").hidden = true;
     $("#updates").hidden = !older;
@@ -365,9 +370,14 @@ async function load(version) {
     $(".compose").hidden = readOnly && !input.value;
     $("#send").disabled = readOnly || busy;
     $("#closed").hidden = !readOnly;
-    $("#closed").textContent = state.closed
-      ? "This review is closed."
-      : "Earlier revision · Return to latest to comment.";
+    $("#closed").textContent = readerLink
+      ? "Read-only encrypted link · you can view everything, but commenting and approving require a contributor link."
+      : state.closed
+        ? "This review is closed."
+        : "Earlier revision · Return to latest to comment.";
+    if (state.e2ee) {
+      $("#hint").textContent = "End-to-end encrypted in your browser before leaving this device.";
+    }
     if (!state.documents.some((d) => d.path === path)) path = state.documents[0].path;
     if (changed) {
       if (!sameFile || !frame) renderDoc();
@@ -440,7 +450,7 @@ kind.onchange = () =>
   }[kind.value]);
 async function send(fields) {
   if (busy) return;
-  if (state.closed || state.version !== state.revision) return toast('Read only · check the latest revision.');
+  if (state.closed || state.version !== state.revision || state.role === 'reader') return toast('Read only · check the latest revision.');
   busy = true;
   $("#send").disabled = $("#confirm").disabled = true;
   try {
