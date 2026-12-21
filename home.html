@@ -6,6 +6,12 @@
     <title>Durable Plans · One review link for humans and agents</title>
     <style>
       /*OFFSET*/
+      @font-face {
+        font-family: Manrope;
+        src: url("/Manrope-latin.woff2") format("woff2");
+        font-weight: 200 800;
+        font-display: swap;
+      }
       * {
         box-sizing: border-box;
         min-width: 0;
@@ -460,6 +466,7 @@ Which files can reviewers see?</textarea>
                 me the review link.”
               </li>
             </ol>
+            <a href="https://github.com/moejay/durable-plans#readme">Run the local demo or self-host</a>
             <p class="tiny">
               Share the reviewer link, never the author key. Agents can check
               for replies on demand; no background plugin required.
@@ -476,7 +483,7 @@ Which files can reviewers see?</textarea>
       </div>
     </main>
     <footer>
-      <span>Durable Plans &nbsp; / &nbsp; MCP review server</span
+      <span>Durable Plans &nbsp; / &nbsp; Better in pairs.</span
       ><a href="#top">Back to top ↑</a>
     </footer>
     <script>
@@ -649,13 +656,6 @@ Which files can reviewers see?</textarea>
         target.classList.remove("selected");
         target.focus();
       };
-    </script>
-    <script>
-      // Binary source needs no font URL or CSP exception.
-      const bytes = Uint8Array.from(atob("MANROPE_BYTES"), (c) =>
-        c.charCodeAt(0),
-      );
-      document.fonts.add(new FontFace("Manrope", bytes, { weight: "200 800" }));
     </script>
   </body>
 </html>
