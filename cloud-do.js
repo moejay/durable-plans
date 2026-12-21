@@ -179,7 +179,7 @@ export class EncryptedRoom extends DurableObject {
       this.ctx.storage.transactionSync(() => {
         kv.put("meta", meta);
         kv.put("rev:1", env);
-        kv.put("ev:1", { cursor: 1, revision: 1, ...env });
+        kv.put("ev:1", { ...env, cursor: 1, revision: 1 });
         kv.put("revoked", []);
         kv.put("seen:" + env.header.msgId, 1);
       });
@@ -265,7 +265,7 @@ export class EncryptedRoom extends DurableObject {
         this.ctx.storage.transactionSync(() => {
           kv.put("revoked", revoked);
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         this.closeAll(4001, "Revoked", target);
@@ -283,7 +283,7 @@ export class EncryptedRoom extends DurableObject {
         const cursor = ++m.cursor;
         this.ctx.storage.transactionSync(() => {
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         await this.ctx.storage.setAlarm(m.expiresAt);
@@ -301,7 +301,7 @@ export class EncryptedRoom extends DurableObject {
         this.ctx.storage.transactionSync(() => {
           kv.put("rev:" + m.revision, env);
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         this.wake();
@@ -315,7 +315,7 @@ export class EncryptedRoom extends DurableObject {
       m.bytes += bytes;
       this.ctx.storage.transactionSync(() => {
         kv.put("meta", m);
-        kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+        kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
         kv.put("seen:" + env.header.msgId, 1);
       });
       this.wake();
