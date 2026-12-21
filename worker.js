@@ -1,5 +1,6 @@
 import { DurableObject } from "cloudflare:workers";
 import { data } from "./dist/generated.js";
+import { b64u } from "./crypto.js";
 import { mcp } from "./mcp.js";
 import {Participants, point} from './participants.js';
 import {reviewerTools} from './review-id.js';
@@ -237,6 +238,77 @@ const headers = {
   "X-Content-Type-Options": "nosniff",
   "Referrer-Policy": "no-referrer",
 };
+const reject = (status, error) => Response.json({ error }, { headers, status });
+
+async function boundedJSON(req, max) {
+  if (!req.body || Number(req.headers.get("Content-Length")) > max) throw new RangeError();
+  const decoder = new TextDecoder("utf-8", { fatal: true });
+  let text = "";
+  for await (const chunk of req.body) {
+    max -= chunk.byteLength;
+    if (max < 0) throw new RangeError();
+    text += decoder.decode(chunk, { stream: true });
+  }
+  return JSON.parse(text + decoder.decode());
+}
+
+// Use a dedicated stable secret, independent of provider/admin credential rotation.
+async function principal(secret, tier, subject) {
+  const enc = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const accountHash = b64u(await crypto.subtle.sign("HMAC", key, enc.encode(`${tier}:${subject}`)));
+  return { tier, accountHash };
+}
+
+async function issueKey(req, env, controlCall) {
+  const unavailable = () => reject(503, "Verification unavailable");
+  const denied = () => reject(403, "Verification failed");
+  const secret = env.ACCOUNT_HASH_SECRET;
+  if (typeof secret !== "string" || secret.length < 32) return unavailable();
+  const body = await boundedJSON(req, 4096).catch(() => null);
+  if (!body || Object.keys(body).length !== 1) return denied();
+  try {
+    let owner;
+    const options = { method: "POST", redirect: "error", signal: AbortSignal.timeout(8000) };
+    if (typeof body.githubToken === "string" && body.githubToken.startsWith("gho_")) {
+      // Check against our OAuth App, not /user (which accepts unrelated apps and PATs).
+      const id = env.GITHUB_CLIENT_ID;
+      if (!id || !env.GITHUB_CLIENT_SECRET) return unavailable();
+      const response = await fetch(`https://api.github.com/applications/${encodeURIComponent(id)}/token`, {
+        ...options,
+        headers: {
+          Authorization: "Basic " + btoa(`${id}:${env.GITHUB_CLIENT_SECRET}`),
+          Accept: "application/vnd.github+json",
+          "Content-Type": "application/json",
+          "User-Agent": "Durable-Plans",
+        },
+        body: JSON.stringify({ access_token: body.githubToken }),
+      });
+      if (!response.ok) return denied();
+      const { app, user } = await response.json();
+      if (app?.client_id !== id || !Number.isSafeInteger(user?.id) || user.id <= 0) return denied();
+      owner = await principal(secret, "github", user.id);
+    } else {
+      const ip = req.headers.get("CF-Connecting-IP");
+      if (!env.CF_TURNSTILE_SECRET || !ip) return unavailable();
+      const token = body.botToken;
+      if (typeof token !== "string" || !token || token.length > 2048) return denied();
+      const response = await fetch("https://challenges.cloudflare.com/turnstile/v0/siteverify", {
+        ...options,
+        body: new URLSearchParams({ secret: env.CF_TURNSTILE_SECRET, response: token, remoteip: ip }),
+      });
+      if (!response.ok) return denied();
+      const result = await response.json();
+      if (result.success !== true || result.hostname !== new URL(req.url).hostname) return denied();
+      owner = await principal(secret, "anonymous", ip);
+    }
+    const r = await controlCall("issueKey", owner);
+    return Response.json(r.body, { headers, status: r.status });
+  } catch {
+    return unavailable();
+  }
+}
+
 export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url),
@@ -261,25 +333,24 @@ export default {
       return auth.startsWith("Bearer ") ? auth.slice(7).trim() : "";
     };
     if (url.pathname === "/api/challenge" && req.method === "GET") {
-      const r = await controlCall("challenge");
-      return Response.json(r.body, { headers, status: r.status });
+      if (!env.CF_TURNSTILE_SITE_KEY || !env.CF_TURNSTILE_SECRET || !env.ACCOUNT_HASH_SECRET)
+        return reject(503, "Verification unavailable");
+      return Response.json({ mode: "turnstile", siteKey: env.CF_TURNSTILE_SITE_KEY }, { headers });
     }
-    if (url.pathname === "/api/keys" && req.method === "POST") {
-      const body = await req.json().catch(() => ({}));
-      const r = await controlCall("issueKey", { botToken: body.botToken });
-      return Response.json(r.body, { headers, status: r.status });
-    }
+    if (url.pathname === "/api/keys" && req.method === "POST") return issueKey(req, env, controlCall);
     if (url.pathname === "/api/report" && req.method === "POST") {
-      const body = await req.json().catch(() => ({}));
+      const body = (await boundedJSON(req, 4096).catch(() => null)) ?? {};
       const r = await controlCall("report", body);
       return Response.json(r.body, { headers, status: r.status });
     }
     if (url.pathname === "/api/admin/pause" && req.method === "POST") {
-      const secret = env.ADMIN_SECRET || "local-dev-admin";
-      if (req.headers.get("X-Admin-Secret") !== secret) return Response.json({ error: "Forbidden" }, { headers, status: 403 });
-      const body = await req.json().catch(() => ({}));
+      const secret = env.ADMIN_SECRET;
+      if (!secret || req.headers.get("X-Admin-Secret") !== secret) return Response.json({ error: "Forbidden" }, { headers, status: 403 });
+      const body = (await boundedJSON(req, 4096).catch(() => null)) ?? {};
       if (body.scope === "room") {
-        const r = await roomCall(body.target, "admin", { action: body.delete ? "delete" : body.paused ? "pause" : "unpause" });
+        if (typeof body.target !== "string" || !/^[a-f0-9-]{36}$/.test(body.target) ||
+            (body.delete !== true && typeof body.paused !== "boolean")) return reject(400, "Invalid room action");
+        const r = await roomCall(body.target, "admin", { action: body.delete === true ? "delete" : body.paused ? "pause" : "unpause" });
         return Response.json(r.body, { headers, status: r.status });
       }
       const r = await controlCall("pause", body);
@@ -307,14 +378,17 @@ export default {
       const isPost = eop === "create" || eop === "envelope";
       if (req.method !== (isPost ? "POST" : "GET")) return new Response(null, { status: 405 });
       const apiKey = bearerKey();
+      let owner;
       if (eop === "create" || apiKey) {
         const authCheck = await controlCall("checkKey", { key: apiKey, create: eop === "create" });
         if (authCheck.status !== 200) return Response.json(authCheck.body, { headers, status: authCheck.status });
+        owner = authCheck.body;
       }
       try {
         const readToken = req.headers.get("X-Read-Token") || "";
+        const body = isPost ? await boundedJSON(req, 2 * 1024 * 1024 + 4096) : null;
         const args = isPost
-          ? { ...(await req.json()), room: eid, readToken }
+          ? { envelope: body.envelope, pkAuthor: body.pkAuthor, readTokenHash: body.readTokenHash, owner, room: eid, readToken }
           : {
               readToken,
               version: url.searchParams.has("version") ? Number(url.searchParams.get("version")) : undefined,
@@ -323,8 +397,9 @@ export default {
             };
         const r = await roomCall(eid, eop, args);
         return Response.json(r.body, { headers, status: r.status });
-      } catch {
-        return Response.json({ error: "Could not process request" }, { headers, status: 400 });
+      } catch (e) {
+        if (e instanceof RangeError) return reject(413, "Request too large");
+        return reject(400, "Could not process request");
       }
     }
     if (
