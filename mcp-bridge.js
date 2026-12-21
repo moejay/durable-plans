@@ -460,18 +460,24 @@ async function handleRpc(req) {
 // Run stdio loop when executed directly.
 if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
   const [, , command, ...extra] = process.argv;
-  const usage = "Usage: durable-plans-mcp [login | import | --help]\nNo arguments: MCP stdio. login/import: redirect a private key/link file on stdin.";
-  if (command !== undefined) {
-    try {
-      if (extra.length) throw new UserError(usage);
-      if (command === "--help" || command === "-h") console.log(usage);
-      else if (command === "login" || command === "import") setup(command);
-      else throw new UserError(usage);
-    } catch (e) {
-      console.error(message(e));
-      process.exitCode = 1;
-    }
-  } else startStdio();
+  const usage = "Usage: durable-plans-mcp [--approved-origin ORIGIN | login | import | --help]\nNo arguments: MCP stdio. login/import: redirect a private key/link file on stdin.";
+  try {
+    if (command === undefined || command === "--approved-origin") {
+      if (command && extra.length !== 1) throw new UserError(usage);
+      // The approval must come from the trusted launcher, not the injected environment.
+      if (command || process.env.DURABLE_PLANS_KEY?.trim()) {
+        if (origin() !== extra[0])
+          throw new UserError("Origin not approved. Pin the trusted service with --approved-origin and check DURABLE_PLANS_ORIGIN.");
+      }
+      startStdio();
+    } else if (extra.length) throw new UserError(usage);
+    else if (command === "--help" || command === "-h") console.log(usage);
+    else if (command === "login" || command === "import") setup(command);
+    else throw new UserError(usage);
+  } catch (e) {
+    console.error(message(e));
+    process.exitCode = 1;
+  }
 }
 
 function startStdio() {

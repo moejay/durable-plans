@@ -13,7 +13,7 @@ const ORIGIN = "http://127.0.0.1:8787";
 const tempHome = mkdtempSync(join(tmpdir(), "dp-e2ee-"));
 
 function spawnMcp(envExtra = {}) {
-  const proc = spawn("node", ["mcp-bridge.js"], {
+  const proc = spawn("node", ["mcp-bridge.js", "--approved-origin", ORIGIN], {
     env: { ...process.env, DURABLE_PLANS_ORIGIN: ORIGIN, DURABLE_PLANS_HOME: tempHome, ...envExtra },
     stdio: ["pipe", "pipe", "inherit"],
   });

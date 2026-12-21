@@ -45,6 +45,30 @@ try {
   const { key } = await (await fetch(origin + "/api/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ botToken: challenge }),
   })).json();
+  // Fail before any transport can start, even with a valid injected key.
+  const request = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call",
+    params: { name: "session_create", arguments: input } }) + "\n";
+  const guard = "data:text/javascript," + encodeURIComponent(
+    "globalThis.fetch = globalThis.WebSocket = function () { process.exit(99); };"
+  );
+  const pin = ["--approved-origin", origin];
+  for (const [args, inherited] of [
+    [[], origin],
+    [pin, "https://127.0.0.1:8787"],
+    [pin, "http://localhost:8787"],
+    [pin, "http://127.0.0.1:8788"],
+  ]) {
+    const p = spawnSync(process.execPath, ["--import", guard, bin, ...args], {
+      cwd, input: request, encoding: "utf8", timeout: 10000,
+      env: { ...env, DURABLE_PLANS_KEY: key, DURABLE_PLANS_ORIGIN: inherited },
+    });
+    assert.equal(p.status, 1);
+    assert.ok(!p.stdout && p.stderr.startsWith("Origin not approved.") && !p.stderr.includes(key));
+  }
+  env.DURABLE_PLANS_KEY = key;
+  const created = JSON.parse(run(pin, request)).result;
+  assert.ok(created.isError === false);
+  env.DURABLE_PLANS_KEY = "";
   assert.ok(!run(["login"], key));
   assert.ok(privateFile(join(home, "service.json")).key === key);
   const { id, readerReview, contributorReview, contributorGrantId } = tool("session_create", input);
