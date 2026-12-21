@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -87,11 +87,15 @@ try {
       { path: "Check.html", content: formHtml },
     ],
   });
-  assert.ok(created.contributorUrl.includes("#v1.c."));
-  assert.ok(created.readerUrl.includes("#v1.r."));
+  assert(!JSON.stringify(created).includes("#v1."));
+  const link = (review) => JSON.parse(readFileSync(join(tempHome, "links", ...review.split(".")) + ".json", "utf8")).url;
+  const contributorUrl = link(created.contributorReview);
+  const readerUrl = link(created.readerReview);
+  assert.ok(contributorUrl.includes("#v1.c."));
+  assert.ok(readerUrl.includes("#v1.r."));
 
   // Verify zero-knowledge on the server: raw ciphertext has NO plaintext strings
-  const parsedReader = parseLink(created.readerUrl);
+  const parsedReader = parseLink(readerUrl);
   const { readToken } = await deriveRoomKeys(parsedReader.roomKey);
   const rawViewText = await (
     await fetch(`${ORIGIN}/e/${created.id}/view`, { headers: { "X-Read-Token": readToken } })
@@ -107,7 +111,7 @@ try {
   browser = await chromium.launch({ executablePath: "/usr/bin/chromium" });
   const contribPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   contribPage.setDefaultTimeout(5000);
-  await contribPage.goto(created.contributorUrl);
+  await contribPage.goto(contributorUrl);
   await contribPage.waitForSelector("#title");
   assert.equal(await contribPage.innerText("#title"), secretTitle);
   assert.match(await contribPage.innerText("article"), /ALPHA-9942/);
@@ -129,7 +133,7 @@ try {
   // 4. Chromium Reader link: decrypts everything, read-only UI, server rejects forged writes
   const readerPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   readerPage.setDefaultTimeout(5000);
-  await readerPage.goto(created.readerUrl);
+  await readerPage.goto(readerUrl);
   await readerPage.waitForFunction((t) => document.querySelector("#title")?.textContent === t, secretTitle);
   await readerPage.locator("#feed p", { hasText: "Encrypted human feedback from Mina" }).waitFor();
   assert.match(await readerPage.innerText("#closed"), /Read-only encrypted link/);
@@ -146,12 +150,12 @@ try {
 
   // 5. Second stdio MCP bridge as AI Reviewer
   reviewerMcp = spawnMcp();
-  const revView = await reviewerMcp.tool("review_read", { review: created.contributorUrl });
+  const revView = await reviewerMcp.tool("review_read", { review: created.contributorReview });
   assert.equal(revView.title, secretTitle);
   assert.equal(revView.role, "contributor");
   assert.ok(revView.events.some((e) => e.message === "Encrypted human feedback from Mina"));
   await reviewerMcp.tool("review_comment", {
-    review: created.contributorUrl,
+    review: created.contributorReview,
     name: "ReviewBot",
     base: 1,
     path: "Plan.md",
@@ -160,7 +164,7 @@ try {
   });
   await assert.rejects(
     reviewerMcp.tool("review_comment", {
-      review: created.readerUrl,
+      review: created.readerReview,
       name: "SneakyBot",
       base: 1,
       path: "Plan.md",
@@ -188,7 +192,7 @@ try {
   await authorMcp.tool("session_revoke", { id: created.id, grantId: created.contributorGrantId });
   await assert.rejects(
     reviewerMcp.tool("review_comment", {
-      review: created.contributorUrl,
+      review: created.contributorReview,
       name: "ReviewBot",
       base: 2,
       path: "Plan.md",
