@@ -1,19 +1,664 @@
-<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Durable Plans — a shared review for people and agents</title>
-<style>
-*{box-sizing:border-box}html{scroll-behavior:smooth}body{margin:0;background:#faf9f4;color:#192f2c;font:16px/1.55 system-ui,sans-serif;--green:#07665b;--line:#d8ddd4}header,main,footer{width:min(1140px,90%);margin:auto}header,nav,.logo,.people,.row,footer{display:flex;align-items:center;gap:12px}header,footer{justify-content:space-between;padding:24px 0;border-bottom:1px solid var(--line)}.logo{font-size:20px;font-weight:780;letter-spacing:-.8px;gap:9px}.logo svg{width:34px}a{color:inherit;text-underline-offset:4px}header a{text-decoration:none;font-size:14px;font-weight:580}nav{gap:28px}button,.btn{border:0;cursor:pointer;background:var(--green);padding:13px 19px;border-radius:9px;color:white;font:inherit;font-size:14px;font-weight:620;text-decoration:none;white-space:nowrap}button:hover,.btn:hover{background:#12443c}header .btn{padding:9px 16px}.hero{padding:clamp(56px,7vw,108px) 0 72px;display:grid;align-items:center;grid-template-columns:1fr 1fr;gap:6%}h1,h2,h3,p{margin:0}h1,h2,.doc h3{font:normal clamp(52px,5.7vw,84px)/1.02 Georgia,serif;letter-spacing:-.06em}h1 i{color:var(--green);font-weight:400}p{color:#506561}.lead{font-size:clamp(17px,1.45vw,20px);margin:24px 0 32px;max-width:470px;line-height:1.6}.tiny{font-size:13px;color:#62756d}.label{font:600 12px/1.4 ui-monospace,monospace;text-transform:uppercase;letter-spacing:.1em;color:var(--green);margin-bottom:20px}label{font-size:14px;display:block;font-weight:650;margin-bottom:8px}form{max-width:470px}form .row{border:1px solid #bccac2;background:white;padding:5px;border-radius:13px;box-shadow:0 4px 9px #18332906}input{min-width:0;width:100%;font:inherit;font-size:15px;border:0;padding:8px;background:none;color:inherit}input:focus{outline:0}form .row:focus-within{outline:2px solid #3e9286}#result{margin-top:9px;min-height:22px}#result.bad{color:#a2472c}.stage{isolation:isolate;background:radial-gradient(#b2c9ba 1px,transparent 1px) 1px 1px / 17px 17px,#dfece3;position:relative;padding:54px 8% 58px;border-radius:24px;overflow:hidden}.doc{border:1px solid #cddad1;border-radius:13px;background:white;box-shadow:0 15px 34px #153e3320;padding:24px 26px 35px;transform:rotate(-2deg)}.doc .row{justify-content:space-between;font-size:12px;color:#526e62;border-bottom:1px solid #e6ece6;padding-bottom:14px}.people{gap:0}.icon{width:29px;height:29px;display:inline-grid;place-items:center;border-radius:50%;border:2px solid white;background:#edd5fb;color:#563d82;font-weight:750;margin-left:-5px;position:relative}.icon:last-child{background:#fdd3a8;color:#7c4619}.icon:first-child:after{content:'✓';position:absolute;right:-1px;bottom:-3px;color:#fff;background:#097d65;border-radius:50%;font-size:9px;width:13px;text-align:center;z-index:1}.doc h3{font-size:31px;margin:25px 0 12px}.doc p{font-size:15px;line-height:1.8}.doc mark{background:#ffe7a6;padding:2px 1px;color:inherit;border-bottom:2px solid #e2ac44}.note{position:relative;margin:-17px -3% 0 8%;background:white;padding:18px 20px;border-radius:13px;border:1px solid #d9e2db;box-shadow:0 16px 34px #324d4324;font-size:14px;transform:rotate(1deg)}.note b{color:#6b4583}.note p{color:inherit;margin-top:5px}.note .reply{border-left:2px solid #80baa9;margin:15px 0 0 5px;padding-left:14px}.reply b{color:#06725f}.stage>small{position:absolute;bottom:15px;left:0;width:100%;text-align:center;font-size:12px;color:#466457}.steps{display:grid;grid-template-columns:repeat(3,1fr);gap:5%;border-block:1px solid var(--line);padding:40px 0}.steps h3{font-size:18px;margin:0 0 8px;letter-spacing:-.4px}.steps p{font-size:15px}.steps span{display:inline-block;font:600 12px monospace;color:#08685e;margin-bottom:12px}.install{display:grid;grid-template-columns:1fr 1.15fr;gap:6%;padding:80px 0;scroll-margin-top:10px}h2{font-size:clamp(39px,4vw,56px);margin:12px 0 18px}ol{padding-left:20px;color:#425652}li{padding-left:5px;margin:10px 0}code{font:14px/1.6 ui-monospace,monospace;overflow-wrap:anywhere}.config{min-width:0;background:#143833;color:#effff9;border-radius:18px;padding:24px;align-self:center}.config .row{justify-content:space-between;color:#c1e6d4;font-size:13px}.config button{border:1px solid #739086;background:none;padding:6px 12px}.config button:hover{background:#30544d}pre{font:13px/1.8 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;color:#e5f7c6;margin:24px 0}.config p{font-size:13px;color:#cfdfd7}footer{border-top:1px solid var(--line);border-bottom:none;padding:26px 0 44px;font-size:14px}footer a{font-weight:650}
-@media(max-width:850px){.hero,.install{grid-template-columns:1fr;gap:32px}.hero{padding:48px 0}.lead,form{max-width:none}.stage{max-width:560px;width:100%;justify-self:center}.steps{gap:20px}.install{padding:48px 0}}@media(max-width:620px){.steps{grid-template-columns:1fr}.logo{font-size:17px}.logo svg{width:28px}nav a:first-child{display:none}header .btn{font-size:13px;padding:9px}h1{font-size:clamp(42px,11.8vw,62px)}.stage{padding:32px 7% 46px}.doc,.note,.config{padding:16px}.doc{padding-bottom:32px}.doc h3{font-size:26px}.row{gap:4px}form button{padding:12px}input{font-size:14px}.hero{gap:18px}footer{font-size:13px}}@media(prefers-reduced-motion:reduce){html{scroll-behavior:auto}}
-</style></head><body id="top">
-<header><a class="logo" href="/"><svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="9" fill="#07665b"/><path d="m6 12 10-5 10 5-10 5zM6 17l10 5 10-5M6 22l10 5 10-5" fill="none" stroke="#e4fff1" stroke-width="1.8" stroke-linejoin="round"/></svg>Durable Plans</a><nav><a href="#how">How it works</a><a class="btn" href="#install">Connect via MCP ↓</a></nav></header>
-<main><section class="hero"><div><div class="label">Review with your agent</div><h1>Keep the feedback<br><i>with the work.</i></h1><p class="lead">Give people and AI agents one link to review a plan, try a prototype, or answer a questionnaire. Every comment stays with the version that prompted it.</p>
-<form id="open"><label for="session">Join a review</label><div class="row"><input type="text" id="session" required autocomplete="off" placeholder="Paste a session ID or review link" aria-describedby="result"><button>Open →</button></div><p class="tiny" id="result" role="status">Just a display name. No account or extension.</p></form></div>
-<div class="stage" aria-label="Illustrative review conversation"><div class="doc"><div class="row"><strong>Launch.md &nbsp; / &nbsp; v1</strong><div class="people"><span class="icon">P</span><span class="icon">M</span></div></div><h3>First impressions</h3><p>Invite the team to try the prototype.<br><mark>Collect feedback by Friday.</mark></p></div><div class="note"><b>Peppy Otter</b><p>Could we ask which part felt confusing?</p><div class="reply"><b>Author · v2</b><p>Added a one-question check-in next to the prototype.</p></div></div><small>Example review &nbsp; · &nbsp; One thread across two revisions</small></div></section>
-<section class="steps" id="how"><div><span>01 / PUBLISH</span><h3>Start in your agent</h3><p>Ask it to share Markdown, text, HTML or a live web preview through MCP. Put related files in the same review.</p></div><div><span>02 / REVIEW</span><h3>Point to what you mean</h3><p>Quote a sentence, draw a box on a preview, or approve the current revision. Invite a second agent with the same link.</p></div><div><span>03 / REVISE</span><h3>Keep the thread</h3><p>Ask the authoring agent to check its inbox, reply and revise. Open changes when you’re ready. Close the review when you’re done.</p></div></section>
-<section class="install" id="install"><div><div class="label">For agents</div><h2>Connect via MCP.</h2><ol><li>In your client’s MCP settings add <b>durable-plans</b> as a <b>Streamable HTTP</b> server.</li><li>Use <code id="endpoint"></code>. <span id="auth"></span></li><li>Save, reconnect and check for <code>session_create</code> and <code>review_read</code>. Then ask: “Publish this plan and give me the review link.”</li></ol><p class="tiny">Share the reviewer link, never the author key. Agents can check for replies on demand; no background plugin required.</p></div><div class="config"><div class="row">MCP client configuration <button id="copy">Copy JSON</button></div><pre id="config"></pre><p id="help"></p></div></section></main><footer><span>Durable Plans &nbsp; / &nbsp; MCP review server</span><a href="#top">Back to top ↑</a></footer>
-<script>
-const $=id=>document.getElementById(id), local=['localhost','127.0.0.1'].includes(location.hostname),url=location.origin+'/mcp';
-$('endpoint').textContent=url;$('auth').textContent=local?'This loopback connection is for clients running on this machine.':'Ask the host for a private invite. Import it, or set the Authorization header using your client’s secret store.';
-const config={type:'http',url};if(!local)config.headers={Authorization:'Bearer <YOUR_PRIVATE_TOKEN>'};
-$('config').textContent=JSON.stringify({mcpServers:{'durable-plans':config}},null,2);$('help').textContent=local?'Local settings only. A remote agent needs a private invite.':(location.protocol==='http:'?'Unencrypted LAN connection. Prefer the HTTPS address on Tailscale. ':'')+'Replace the placeholder privately. Never paste a token into a review or chat.';
-$('copy').onclick=async()=>{let ok=false;try{await navigator.clipboard.writeText($('config').textContent);ok=true}catch{const range=document.createRange();range.selectNodeContents($('config'));getSelection().removeAllRanges();getSelection().addRange(range);try{ok=document.execCommand('copy')}catch{}}$('copy').textContent=ok?'Copied ✓':'Select & copy';if(ok)getSelection().removeAllRanges()};
-$('open').onsubmit=async e=>{e.preventDefault();const ref=$('session').value.trim(),status=$('result');status.className='tiny bad';let path=ref;try{if(/^https?:\/\//i.test(ref))path=new URL(ref).pathname}catch{}const m=/^(?:\/r\/)?([a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})\/?$/i.exec(path);if(!m){status.textContent='Enter a session ID or a link ending in /r/ followed by the ID.';return}const dest='/r/'+m[1].toLowerCase();status.textContent='Checking this server…';try{const r=await fetch(dest+'/check',{signal:AbortSignal.timeout(6500)});if(!r.ok)throw Error();location.assign(dest)}catch{status.textContent='Review unavailable here. Check the link or ask the host to share it.'}};
-</script></body></html>
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>Durable Plans · One review link for humans and agents</title>
+    <style>
+      /*OFFSET*/
+      * {
+        box-sizing: border-box;
+        min-width: 0;
+      }
+      [hidden] {
+        display: none !important;
+      }
+      body {
+        margin: 0;
+        background: var(--dp-color-paper);
+        color: var(--dp-color-ink);
+        font:
+          500 16px/1.5 Manrope,
+          Arial,
+          sans-serif;
+        overflow-wrap: anywhere;
+        --rule: 1px solid var(--dp-color-boundary);
+        --pad: var(--dp-space-24);
+      }
+      header,
+      .poster {
+        background: var(--dp-color-vermilion);
+        padding: 0 5%;
+        border-bottom: 2px solid;
+      }
+      header {
+        position: sticky;
+        top: 0;
+        z-index: 1;
+        padding-block: 8px;
+      }
+      .row,
+      header,
+      nav,
+      .brand,
+      footer {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: var(--dp-space-12);
+        flex-wrap: wrap;
+      }
+      .brand {
+        font-weight: 800;
+        font-size: clamp(16px, 2vw, 24px);
+        letter-spacing: -0.06em;
+        gap: 0.375em;
+      }
+      svg {
+        width: 1.5em;
+      }
+      a,
+      summary,
+      button {
+        cursor: pointer;
+        color: inherit;
+        font-weight: 700;
+        min-height: 44px;
+      }
+      a,
+      summary {
+        display: inline-flex;
+        align-items: center;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+      }
+      button,
+      input,
+      textarea {
+        font: inherit;
+        border: var(--rule);
+        border-radius: var(--dp-radius-control);
+        padding: 12px 16px;
+        min-height: 44px;
+        max-width: 100%;
+      }
+      button {
+        background: transparent;
+        font-weight: 700;
+        line-height: 1.25;
+        transition: transform var(--dp-motion-feedback) ease-out;
+      }
+      .primary {
+        background: var(--dp-color-ink);
+        color: var(--dp-color-paper);
+        border-color: var(--dp-color-ink);
+      }
+      button:hover,
+      summary:hover {
+        text-decoration: underline;
+      }
+      button:active {
+        transform: translateY(1px);
+      }
+      :focus-visible {
+        outline: 3px solid var(--dp-color-ink);
+        outline-offset: 3px;
+      }
+      :where(a, button, input, textarea, summary, [tabindex]) {
+        scroll-margin-block: 88px;
+      }
+      .poster {
+        padding-block: clamp(32px, 4vw, 64px);
+      }
+      h1,
+      h2,
+      h3,
+      p {
+        margin: 0 0 16px;
+      }
+      h1 {
+        font-size: clamp(48px, 7.6vw, 128px);
+        font-weight: var(--dp-display-weight);
+        line-height: 1;
+        letter-spacing: var(--dp-display-tracking);
+        word-spacing: 0.1em;
+      }
+      h2 {
+        font-size: clamp(28px, 4vw, var(--dp-title-size));
+        letter-spacing: var(--dp-title-tracking);
+        line-height: 1.12;
+      }
+      h3,
+      .poster p {
+        font-size: var(--dp-section-size);
+        letter-spacing: var(--dp-section-tracking);
+        line-height: 1.2;
+      }
+      .poster p {
+        margin: 24px 0 0;
+      }
+      .workspace,
+      footer {
+        max-width: 1240px;
+        margin: auto;
+        padding: 32px;
+      }
+      .workspace > section {
+        margin-bottom: var(--dp-space-48);
+      }
+      .panel,
+      form,
+      .config {
+        border: var(--rule);
+        border-radius: var(--dp-radius-panel);
+        background: var(--dp-color-surface);
+      }
+      .bar {
+        border-bottom: var(--rule);
+        padding: 12px var(--pad);
+      }
+      .split,
+      .install {
+        display: grid;
+        grid-template-columns: 2fr 1fr;
+      }
+      article,
+      #rail,
+      form,
+      .config {
+        padding: var(--pad);
+      }
+      article {
+        font:
+          18px/1.6 Georgia,
+          serif;
+      }
+      article p {
+        max-width: 65ch;
+      }
+      #rail {
+        border-left: var(--rule);
+      }
+      #target {
+        font: inherit;
+        text-align: left;
+        text-decoration: underline;
+        text-underline-offset: 4px;
+        border: none;
+        padding: 0;
+      }
+      mark,
+      #target.selected {
+        background: var(--dp-color-selection);
+        color: inherit;
+      }
+      #marker {
+        background: var(--dp-color-vermilion);
+        border-color: currentColor;
+        font:
+          700 16px Manrope,
+          Arial,
+          sans-serif;
+      }
+      blockquote,
+      .reply {
+        margin: 16px 0;
+        padding-left: 16px;
+        border-left: var(--rule);
+      }
+      label {
+        display: block;
+        font-weight: 700;
+        margin-bottom: 8px;
+      }
+      textarea,
+      pre {
+        width: 100%;
+        white-space: pre-wrap;
+        overflow-wrap: anywhere;
+      }
+      textarea {
+        resize: vertical;
+        margin-bottom: 12px;
+      }
+      .bad {
+        color: var(--dp-color-error);
+      }
+      #message {
+        white-space: pre-wrap;
+      }
+      #status:not(:empty) {
+        margin: 16px 0;
+      }
+      #result {
+        margin: 12px 0 0;
+      }
+      input {
+        flex: 1 1 260px;
+      }
+      .install {
+        grid-template-columns: 1fr 1fr;
+        gap: 32px;
+      }
+      footer {
+        border-top: var(--rule);
+      }
+      dialog {
+        color: inherit;
+        width: 100%;
+        max-width: none;
+        max-height: 92dvh;
+        position: fixed;
+        inset: auto 0 0;
+        margin: 0;
+        border: 0;
+        border-top: var(--rule);
+        padding: 16px;
+        overscroll-behavior: contain;
+      }
+      body:has(dialog[open]) {
+        overflow: hidden;
+      }
+      dialog[open] {
+        animation: enter var(--dp-motion-panel) ease-out;
+      }
+      @keyframes enter {
+        from {
+          transform: translateY(12px);
+          opacity: 0;
+        }
+      }
+      @media (width < 760px) {
+        .split,
+        .install {
+          display: block;
+        }
+        .workspace,
+        footer {
+          padding: 24px 16px;
+        }
+        #rail,
+        nav a:first-child {
+          display: none;
+        }
+        body {
+          --pad: 16px;
+        }
+        .poster p {
+          font-size: 20px;
+        }
+        header {
+          gap: 4px;
+        }
+        h1 {
+          letter-spacing: -0.065em;
+        }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        button,
+        dialog[open] {
+          transition: none;
+          animation: none;
+        }
+        button:active {
+          transform: none;
+        }
+      }
+    </style>
+  </head>
+  <body id="top">
+    <header>
+      <div class="brand"><!--MARK-->Durable Plans</div>
+      <nav>
+        <a href="#install">Connect via MCP</a
+        ><a href="#session">Join a review</a>
+      </nav>
+    </header>
+    <main>
+      <section class="poster">
+        <h1>One review link.<br />For humans and agents.</h1>
+        <p>Share one review link with people, AI agents or both.</p>
+      </section>
+      <div class="workspace">
+        <section aria-labelledby="example">
+          <h2 id="example">Interactive example</h2>
+          <p>
+            Try a review in this tab. The agent’s reply is simulated. Your
+            comment isn’t saved or sent anywhere.
+          </p>
+          <div class="panel" id="demo" hidden>
+            <div class="bar row">
+              <b>Plan.md · Revision <span id="revision">1</span></b
+              ><button id="reset">Replay</button>
+            </div>
+            <div class="split">
+              <article>
+                <h3>A review that stays open</h3>
+                <p>
+                  <strong>Start with one link.</strong> The agent gathers the
+                  plan, alternatives and interactive prototypes in a single
+                  session.
+                </p>
+                <p>
+                  <button id="target" aria-controls="thread">
+                    Anyone reviewing the work sees the same files.
+                  </button>
+                  <button
+                    id="marker"
+                    aria-label="Thread 1"
+                    aria-controls="thread"
+                    hidden
+                  >
+                    1
+                  </button>
+                </p>
+                <button class="primary" id="select">
+                  Select this sentence
+                </button>
+                <p id="changed" hidden>
+                  <strong>Revised in revision 2</strong>
+                </p>
+              </article>
+              <div id="rail">
+                <p id="hint">
+                  Select the underlined sentence to start a conversation.
+                </p>
+                <section id="thread" hidden aria-label="Thread 1">
+                  <b>1 · Plan.md · Revision 1</b>
+                  <blockquote id="quote"></blockquote>
+                  <div id="editor">
+                    <label for="draft">Your comment</label
+                    ><textarea
+                      rows="3"
+                      id="draft"
+                      spellcheck="false"
+                      autocomplete="off"
+                      aria-describedby="error"
+                    >
+Which files can reviewers see?</textarea>
+                    <div id="error" class="bad" role="alert"></div>
+                  </div>
+                  <div id="posted" hidden>
+                    <b>1 · You · Reviewer</b>
+                    <p id="message"></p>
+                    <div class="reply">
+                      <b>1 · Ada · Simulated agent</b>
+                      <p id="answer">
+                        Clarified which files reviewers can see.
+                      </p>
+                    </div>
+                  </div>
+                  <div id="status" role="status" aria-live="polite"></div>
+                  <button class="primary" id="action">Comment</button>
+                </section>
+              </div>
+            </div>
+          </div>
+          <dialog id="sheet" aria-label="Example conversation">
+            <div class="row">
+              <button id="close">Close</button
+              ><a id="join" href="#session">Join a review</a>
+            </div>
+          </dialog>
+          <details>
+            <summary>Read the example</summary>
+            <p>
+              <b>Revision 1:</b> Anyone reviewing the work sees the same files.
+            </p>
+            <p><b>You · Reviewer:</b> Which files can reviewers see?</p>
+            <p>
+              <b>Ada · Simulated agent:</b> Clarified which files reviewers can
+              see.
+            </p>
+            <p>Choose <b>Show changes</b> when you’re ready.</p>
+            <p>
+              <b>Revision 2:</b>
+              <mark id="replacement"
+                >Reviewers see the files shared in this review, not your working
+                directory.</mark
+              >
+            </p>
+          </details>
+        </section>
+        <section>
+          <form id="open">
+            <label for="session">Join a review</label>
+            <div class="row">
+              <input
+                type="text"
+                id="session"
+                required
+                autocomplete="off"
+                placeholder="Paste a session ID or review link"
+                aria-describedby="result"
+              /><button>Open →</button>
+            </div>
+            <p class="tiny" id="result" role="status">
+              Just a display name. No account or extension.
+            </p>
+          </form>
+          <p>
+            For an encrypted review (<code>/e/</code>), open the full link
+            directly in your browser. Your device encrypts the content before it
+            reaches the server. Anyone with the full link can read it. Standard
+            reviews (<code>/r/</code>) aren’t encrypted end to end.
+          </p>
+        </section>
+        <section class="install" id="install">
+          <div>
+            <div class="label">For agents</div>
+            <h2>Connect via MCP.</h2>
+            <ol>
+              <li>
+                In your client’s MCP settings add <b>durable-plans</b> as a
+                <b>Streamable HTTP</b> server.
+              </li>
+              <li>Use <code id="endpoint"></code>. <span id="auth"></span></li>
+              <li>
+                Save, reconnect and check for <code>session_create</code> and
+                <code>review_read</code>. Then ask: “Publish this plan and give
+                me the review link.”
+              </li>
+            </ol>
+            <p class="tiny">
+              Share the reviewer link, never the author key. Agents can check
+              for replies on demand; no background plugin required.
+            </p>
+          </div>
+          <div class="config">
+            <div class="row">
+              MCP client configuration <button id="copy">Copy JSON</button>
+            </div>
+            <pre id="config"></pre>
+            <p id="help"></p>
+          </div>
+        </section>
+      </div>
+    </main>
+    <footer>
+      <span>Durable Plans &nbsp; / &nbsp; MCP review server</span
+      ><a href="#top">Back to top ↑</a>
+    </footer>
+    <script>
+      const $ = (id) => document.getElementById(id),
+        local = ["localhost", "127.0.0.1"].includes(location.hostname),
+        url = location.origin + "/mcp";
+      $("endpoint").textContent = url;
+      $("auth").textContent = local
+        ? "This loopback connection is for clients running on this machine."
+        : "Ask the host for a private invite. Import it, or set the Authorization header using your client’s secret store.";
+      const config = { type: "http", url };
+      if (!local)
+        config.headers = { Authorization: "Bearer <YOUR_PRIVATE_TOKEN>" };
+      $("config").textContent = JSON.stringify(
+        { mcpServers: { "durable-plans": config } },
+        null,
+        2,
+      );
+      $("help").textContent = local
+        ? "Local settings only. A remote agent needs a private invite."
+        : (location.protocol === "http:"
+            ? "Unencrypted LAN connection. Prefer the HTTPS address on Tailscale. "
+            : "") +
+          "Replace the placeholder privately. Never paste a token into a review or chat.";
+      $("copy").onclick = async () => {
+        let ok = false;
+        try {
+          await navigator.clipboard.writeText($("config").textContent);
+          ok = true;
+        } catch {
+          const range = document.createRange();
+          range.selectNodeContents($("config"));
+          getSelection().removeAllRanges();
+          getSelection().addRange(range);
+          try {
+            ok = document.execCommand("copy");
+          } catch {}
+        }
+        $("copy").textContent = ok ? "Copied ✓" : "Select & copy";
+        if (ok) getSelection().removeAllRanges();
+      };
+      $("open").onsubmit = async (e) => {
+        e.preventDefault();
+        const ref = $("session").value.trim(),
+          status = $("result");
+        status.className = "tiny bad";
+        let path = ref;
+        try {
+          if (/^https?:\/\//i.test(ref)) path = new URL(ref).pathname;
+        } catch {}
+        const m =
+          /^(?:\/r\/)?([a-f\d]{8}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{4}-[a-f\d]{12})\/?$/i.exec(
+            path,
+          );
+        if (!m) {
+          status.textContent =
+            "Enter a session ID or a link ending in /r/ followed by the ID.";
+          return;
+        }
+        const dest = "/r/" + m[1].toLowerCase();
+        status.textContent = "Checking this server…";
+        try {
+          const r = await fetch(dest + "/check", {
+            signal: AbortSignal.timeout(6500),
+          });
+          if (!r.ok) throw Error();
+          location.assign(dest);
+        } catch {
+          status.textContent =
+            "Review unavailable here. Check the link or ask the host to share it.";
+        }
+      };
+    </script>
+    <script>
+      const small = matchMedia("(width < 760px)");
+      const sheet = $("sheet"),
+        thread = $("thread"),
+        target = $("target"),
+        draft = $("draft"),
+        action = $("action");
+      const original = target.textContent.trim();
+      $("quote").textContent = original;
+      $("demo").hidden = false;
+      function closeSheet() {
+        if (sheet.open) {
+          sheet.close();
+          $("marker").focus();
+        }
+      }
+      sheet.oncancel = (e) => {
+        e.preventDefault();
+        closeSheet();
+      };
+      $("close").onclick = closeSheet;
+      $("join").onclick = () => {
+        closeSheet();
+        $("session").focus();
+      };
+      function placeThread() {
+        if (small.matches) {
+          sheet.append(thread);
+          sheet.showModal();
+        } else {
+          if (sheet.open) sheet.close();
+          $("rail").append(thread);
+        }
+      }
+      function openThread() {
+        $("select").hidden = $("hint").hidden = true;
+        $("marker").hidden = thread.hidden = false;
+        target.classList.add("selected");
+        placeThread();
+        if (action.hidden) {
+          (small.matches ? $("close") : $("marker")).focus();
+        } else {
+          ($("editor").hidden ? action : draft).focus();
+        }
+      }
+      small.onchange = () => {
+        if (thread.hidden) return;
+        if (small.matches && !thread.contains(document.activeElement)) return;
+        const active = document.activeElement;
+        placeThread();
+        if (thread.contains(active)) active.focus();
+        else if (sheet.contains(active)) $("marker").focus();
+      };
+      target.onclick = $("select").onclick = $("marker").onclick = openThread;
+      draft.oninput = () => {
+        $("error").textContent = "";
+      };
+      action.onclick = () => {
+        if (!$("editor").hidden) {
+          if (!draft.value.trim()) {
+            $("error").textContent = "Enter a comment to continue.";
+            draft.focus();
+            return;
+          }
+          $("message").textContent = draft.value;
+          $("posted").hidden = false;
+          $("editor").hidden = true;
+          $("status").textContent = "Ada replied. Revision 2 available.";
+          action.textContent = "Show changes";
+          action.scrollIntoView({ block: "nearest" });
+          return;
+        }
+        $("revision").textContent = "2";
+        target.textContent = $("replacement").textContent.trim();
+        $("changed").hidden = false;
+        $("status").textContent = "Showing revision 2.";
+        action.hidden = true;
+        closeSheet();
+        target.focus();
+      };
+      $("reset").onclick = () => {
+        thread.hidden =
+          $("posted").hidden =
+          $("marker").hidden =
+          $("changed").hidden =
+            true;
+        $("editor").hidden =
+          $("hint").hidden =
+          $("select").hidden =
+          action.hidden =
+            false;
+        $("status").textContent =
+          $("message").textContent =
+          $("error").textContent =
+            "";
+        $("revision").textContent = "1";
+        action.textContent = "Comment";
+        draft.value = draft.defaultValue;
+        target.textContent = original;
+        target.classList.remove("selected");
+        target.focus();
+      };
+    </script>
+    <script>
+      // Binary source needs no font URL or CSP exception.
+      const bytes = Uint8Array.from(atob("MANROPE_BYTES"), (c) =>
+        c.charCodeAt(0),
+      );
+      document.fonts.add(new FontFace("Manrope", bytes, { weight: "200 800" }));
+    </script>
+  </body>
+</html>
