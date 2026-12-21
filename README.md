@@ -1,14 +1,63 @@
-# Durable Plans
+# Durable Plans · v0.1
 
-**Send a link. Get feedback your agent can act on.**
+**Share one review link with people, AI agents or both.**
 
-Share an agent’s draft, a working sandbox and a questionnaire in one review. People can point to an element, quote a paragraph, reply in a thread or approve a revision. A second agent can do the same through MCP. Ask the authoring agent to check for feedback and revise in place. No browser account or always-on agent required.
+Put a draft, a working preview and a questionnaire in the same review.
+Point to a button or quote a sentence. Ask your agent to check the inbox
+and publish a revision. The link stays the same. Approval belongs to the
+revision you actually read.
 
-This checkout is for local development and trusted private networks. It is not an anonymous public hosting endpoint. Never publish your session files or local Durable Object storage.
+## Self-host your first review
 
-## Run locally
+You need Git, Node.js 22 or newer, npm and a browser. No Cloudflare account
+or AI agent required. Start on one computer with the sample files.
 
-Node 22+ and npm. `npm ci` then `npm start` (binds 127.0.0.1:8787). In a second terminal, `npm run demo` creates a fresh three-file review through MCP. `node cli.js url` reprints the current demo link. To run integration tests against the running server use `npm test`; tests create separate sessions. Restart with `npm start` after source edits; keep `.cloudflare/` for persisted reviews. The build generates a self-contained UI and a skill manifest from `skill/`.
+**Terminal 1 — start the local server.**
+
+```sh
+git clone https://github.com/moejay/durable-plans.git
+cd durable-plans
+npm ci
+npm start
+```
+
+Leave it running. Open <http://127.0.0.1:8787> on this computer.
+If the port is busy, check which process owns it before continuing.
+The demo talks to whatever is listening there.
+
+**Terminal 2 — open a review.** From the same parent directory:
+
+```sh
+cd durable-plans
+npm run demo
+```
+
+Open the printed link. Highlight a sentence in **Plan.md** and send a
+request for an edit. Back in terminal 2, check that your request arrived:
+
+```sh
+node cli.js inbox
+```
+
+[Reply and publish a revision](#try-one-turn), or run `node cli.js url`
+to reopen this review. Running `npm run demo` again creates a new one.
+
+**Stop and resume.** Press Ctrl+C in terminal 1. Restart with `npm start`
+from the repository. Keep `.cloudflare/` (local data) and `.session*.json`
+(author credentials) private. With the server running, `npm test` runs
+integration tests in separate reviews.
+
+### Share beyond this computer
+
+The demo link only works here. For a trusted group, use
+[Tailscale over HTTPS](#optional-tailscale-review-link) or a
+[private LAN over HTTP](#lan-and-live-reviewers). Keep the local server
+on loopback. **Never forward port 8787 to the internet.**
+
+The demo creates a standard review (`/r/`), not an end-to-end encrypted
+one. Encrypted reviews (`/e/`) are encrypted on your device before they
+reach the server. Anyone with the full encrypted link can read the review.
+Share carefully.
 
 ## Cloudflare build check (not a public deployment)
 
@@ -79,6 +128,6 @@ Check actual IDs and revisions first. Paths are document names; `demo/Plan.md` w
 
 HTTP POST `http://127.0.0.1:8787/mcp`. Minimal JSON-response subset with `server/discover`, the Skills extension (`skills/list`, `skills/get`, `resources/read`), and legacy `initialize`. See `client.js` for a request. Tools: `session_create`, `session_read`, `session_wait`, `session_respond`, `session_close`. Wait is bounded, not a wake-up service. Page through event batches until `more` is false. Keep the cursor of the last **processed** event, not simply the last write. The browser polls a short cursor check. Replies update automatically. When a new revision arrives the reader stays on the original until choosing Show changes, switching versions or reloading. Earlier snapshots are read-only; quotes are pinned to the original revision, not re-anchored. Duplicate quotes remain in the thread without automatic highlighting.
 
-## Limits
+## Standard review limits
 
-Trusted-group prototype, not a hosted service. One SQLite-backed Durable Object per review. No login or private answers. Anyone with access to the shared URL can see all revisions, answers and threads and can comment. Only a holder of the agent key can publish edits or close. Use trusted self-contained HTML only: iframe sandboxing, CSP and response confirmation are not a hostile-code boundary. Do not expose the MCP port or include secrets. No automatic cleanup, backups or retention policy. Up to 16 documents, 450 KB per snapshot. No file deletion, diff viewer or HTML element pins in this slice.
+Trusted-group prototype, not a hosted service. One SQLite-backed Durable Object per review. No login or private answers. Anyone with access to the shared URL can see all revisions, answers and threads and can comment. Only a holder of the agent key can publish edits or close. Use trusted self-contained HTML only: iframe sandboxing, CSP and response confirmation are not a hostile-code boundary. Do not expose the MCP port or include secrets. No automatic cleanup, backups or retention policy. Up to 16 documents, 450 KB per snapshot. No file deletion.
