@@ -355,9 +355,9 @@
                 <button class="primary" id="select">
                   Select this sentence
                 </button>
-                <p id="changed" hidden>
-                  <strong>Revised in revision 2</strong>
-                </p>
+                <div role="status" aria-live="polite">
+                  <strong id="changed"></strong>
+                </div>
               </article>
               <div id="rail">
                 <p id="hint">
@@ -624,18 +624,15 @@ Which files can reviewers see?</textarea>
         }
         $("revision").textContent = "2";
         target.textContent = $("replacement").textContent.trim();
-        $("changed").hidden = false;
-        $("status").textContent = "Showing revision 2.";
+        $("status").textContent = "";
         action.hidden = true;
         closeSheet();
         target.focus();
+        $("changed").textContent = "Showing revision 2.";
       };
       $("reset").onclick = () => {
-        thread.hidden =
-          $("posted").hidden =
-          $("marker").hidden =
-          $("changed").hidden =
-            true;
+        thread.hidden = $("posted").hidden = $("marker").hidden = true;
+        $("changed").textContent = "";
         $("editor").hidden =
           $("hint").hidden =
           $("select").hidden =
