@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Local zero-dependency stdio MCP bridge for end-to-end encrypted Durable Plans.
-// Keeps encryption keys, signing keys, and ciphertext completely out of the LLM context.
+// Local zero-dependency stdio MCP bridge for end-to-end encrypted Durable Pair.
+// Author signing keys stay local. Full encrypted review links contain read keys.
 import { createInterface } from "node:readline";
 import { realpathSync } from "node:fs";
 import { pathToFileURL } from "node:url";

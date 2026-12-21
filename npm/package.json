@@ -1,7 +1,7 @@
 {
   "name": "durable-plans-mcp",
   "version": "0.2.0",
-  "description": "Local stdio MCP server for end-to-end encrypted Durable Plans reviews",
+  "description": "Local stdio MCP server for end-to-end encrypted Durable Pair reviews",
   "license": "Apache-2.0",
   "repository": "github:moejay/durable-plans",
   "type": "module",

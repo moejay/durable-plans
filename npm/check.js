@@ -40,7 +40,9 @@ try {
   assert.equal(JSON.parse(run([], "{dp_live_invalid\n")).error.code, -32700);
   run(["login"], "dp_live_invalid", 1);
   const input = { title: "Test", documents: [{ path: "Test.md", content: "hello" }] };
-  tool("session_create", input, /login/);
+  const missing = rpc("tools/call", { name: "session_create", arguments: input });
+  assert.ok(missing.isError && missing.content[0].text ===
+    "No Durable Pair API key configured. Set DURABLE_PLANS_KEY or save service.json.");
   const { challenge } = await (await fetch(origin + "/api/challenge")).json();
   const { key } = await (await fetch(origin + "/api/keys", {
     method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ botToken: challenge }),

@@ -43,13 +43,15 @@ function load(path, hint) {
   try {
     const stat = lstatSync(path);
     if (!stat.isFile() || (process.platform !== "win32" && (stat.mode & 0o077))) {
-      throw new UserError("Expected a private regular file (chmod 600) in the Durable Plans store.");
+      throw new UserError("Expected a private regular file (chmod 600) in the Durable Pair store.");
     }
     const data = JSON.parse(readFileSync(path, "utf8"));
     if ((data.origin ?? local) !== origin()) throw new UserError("Origin mismatch. Check DURABLE_PLANS_ORIGIN and DURABLE_PLANS_HOME.");
     return data;
   } catch (e) {
     if (e instanceof UserError) throw e;
+    if (path === service && e.code === "ENOENT")
+      throw new UserError("No Durable Pair API key configured. Set DURABLE_PLANS_KEY or save service.json.");
     throw new UserError(hint);
   }
 }
