@@ -60,7 +60,8 @@ try {
   write(project, assignment);
   git('add', project);
   check(0);
-  const names = ['ADMIN_SECRET', 'CF_TURNSTILE_SECRET', 'DURABLE_PLANS_KEY', 'DOTENV_PRIVATE_KEY_PROJECT'];
+  const providerSecrets = ['ACCOUNT_HASH_SECRET', 'GITHUB_CLIENT_SECRET'];
+  const names = ['ADMIN_SECRET', 'CF_TURNSTILE_SECRET', 'DURABLE_PLANS_KEY', 'DOTENV_PRIVATE_KEY_PROJECT', ...providerSecrets];
   for (const bad of [assignment.repeat(2), 'UNKNOWN=1', 'LAN_IP=127.0.0.1',
     ...names.map(name => `${assignment}${name}=dummy`),
     ...['https://example.invalid', origin + '/', origin + '@example.invalid',
@@ -73,6 +74,12 @@ try {
   git('rm', '-f', project);
   const dummy = 'policy-output-canary';
   for (const [name, data, expected] of [
+    ...providerSecrets.flatMap(key => [
+      ['launch.sh', `env ${key}=${dummy} node app.js`, 1],
+      ['launch.sh', `setup && ${key.toLowerCase()}+=`, 1],
+      ['config.json', JSON.stringify({ vars: { [key]: dummy } }), 1],
+      ['config.yml', `outer:\n  - '${key.toLowerCase()}':`, 1],
+    ]),
     ['launch.sh', `env ${names[0]}=${dummy} node app.js`, 1],
     ['launch.sh', `MODE=test ${names[1]}="${dummy}" node app.js`, 1],
     ['launch.sh', `setup && env '${names[2]}=${dummy}' node app.js`, 1],

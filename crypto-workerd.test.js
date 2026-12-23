@@ -11,12 +11,15 @@ test("signed view and wait retain DO-assigned event metadata", async (t) => {
   t.after(() => rmSync(cwd, { recursive: true, force: true }));
   writeFileSync(join(cwd, "wrangler.json"), JSON.stringify({
     name: "room-test", main: "worker.js", no_bundle: true, compatibility_date: "2026-10-01",
-    exports: { EncryptedRoom: { type: "durable-object", storage: "sqlite" } },
+    exports: {
+      CloudControl: { type: "durable-object", storage: "sqlite" },
+      EncryptedRoom: { type: "durable-object", storage: "sqlite" },
+    },
   }));
   await build({
     bundle: true, format: "esm", external: ["cloudflare:workers"], outfile: join(cwd, "worker.js"),
     stdin: { resolveDir: process.cwd(), contents: `
-      export { EncryptedRoom } from "./cloud-do.js";
+      export { CloudControl, EncryptedRoom } from "./cloud-do.js";
       import { genIdentity, genRoomKey, deriveRoomKeys, mintGrant, encryptEnvelope, openView } from "./crypto.js";
       export default { async test(ctrl, env, ctx) {
         const room = crypto.randomUUID();
@@ -30,12 +33,26 @@ test("signed view and wait retain DO-assigned event metadata", async (t) => {
           if (status !== 200) throw Error(op + ": " + body.error);
           return body;
         }
+        const control = ctx.exports.CloudControl.getByName("global");
+        const issued = await control.run("issueKey", { tier: "github", accountHash: author.pkB64 });
+        const checked = await control.run("checkKey", { key: issued.body.key, create: true });
+        if (checked.status !== 200) throw Error("owner verification failed");
+        const create = { owner: checked.body, room, pkAuthor, readTokenHash };
+        async function rejectMetadata(op, args) {
+          for (const field of ["cursor", "revision"]) {
+            const envelope = { ...args.envelope, [field]: 88 };
+            if ((await stub.run(op, { ...args, envelope })).status !== 400)
+              throw Error(op + ": expected rejection of " + field);
+          }
+        }
         const snapshot = await encryptEnvelope(contentKey, author.privateKey, null,
           { room, action: "revise" }, { kind: "created", title: "First" });
-        await run("create", { room, pkAuthor, readTokenHash, envelope: { ...snapshot, cursor: 88, revision: 77 } });
+        await rejectMetadata("create", { ...create, envelope: snapshot });
+        await run("create", { ...create, envelope: snapshot });
         const comment = await encryptEnvelope(contentKey, user.privateKey, grant,
           { room, action: "comment", base: 1 }, { kind: "comment", message: "OK" });
-        const accepted = await run("envelope", { readToken, envelope: { ...comment, cursor: 99, revision: 66 } });
+        await rejectMetadata("envelope", { readToken, envelope: comment });
+        const accepted = await run("envelope", { readToken, envelope: comment });
         if (accepted.cursor !== 2 || accepted.revision !== 1) throw Error("unexpected write result");
         for (const op of ["view", "wait"]) {
           const wait = op === "wait";
