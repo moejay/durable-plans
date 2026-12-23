@@ -23,7 +23,7 @@ No operational launcher or team secret file is supplied. Before introducing team
 
 Plain lines accept the CLI's double quotes or the exact bare literal, with optional final LF. No comments, expansion, duplicates, extra names or alternative destinations. No staging or production environment is approved. Adding one requires separate review of both its allowed settings and its independent launcher pin.
 
-For the #4 bridge only, the trusted local launcher contract is:
+Launch the local bridge with a trusted origin:
 
 ```sh
 node_modules/.bin/dotenvx run --quiet --strict --redact -f .env.project -- durable-plans-mcp --approved-origin http://127.0.0.1:8787
@@ -31,7 +31,7 @@ node_modules/.bin/dotenvx run --quiet --strict --redact -f .env.project -- durab
 
 Use trusted executables, a reviewed file and a sanitized process environment. Never construct the approval argument from dotenvx, the file, or an inherited variable. Inherited values can win; do not override them silently. The bridge must compare its effective service origin to the independent literal before starting stdio or sending credentials. Do not use an older bridge or retry without the pin. Keep diagnostics off stdout; redaction is not a substitute for secret isolation.
 
-Run `node scripts/env-launch-test.js /path/to/trusted-checkout/mcp-bridge.js` against #4 at `2c914287ac3ce3234f9c7ab9c8aad8375b0db483` as in CI. CI repeats this check with the installed `durable-plans-mcp` executable from an offline local pack of that same revision. The test uses a disposable home and canary, blocks bridge network attempts, and checks JSON-RPC output and silent stdout on rejection.
+Run `node scripts/env-launch-test.js mcp-bridge.js` from the repository root as in CI. CI repeats this check with the installed `durable-plans-mcp` executable from an offline local pack of that same revision. The test uses a disposable home and canary, blocks bridge network attempts, and checks JSON-RPC output and silent stdout on rejection.
 
 ## Policy
 

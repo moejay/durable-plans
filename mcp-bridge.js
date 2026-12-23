@@ -2,9 +2,9 @@
 // Local zero-dependency stdio MCP bridge for end-to-end encrypted Durable Pair.
 // Author signing keys stay local. Full encrypted review links contain read keys.
 import { createInterface } from "node:readline";
-import { mkdirSync, readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
-import { homedir } from "node:os";
-import { join } from "node:path";
+import { realpathSync } from "node:fs";
+import { pathToFileURL } from "node:url";
+import { UserError, message, setup, origin, getApiKey, saveRoom, loadRoom, deleteLocalRoom, saveLink, loadLink } from "./store.js";
 import {
   b64u,
   genRoomKey,
@@ -15,77 +15,57 @@ import {
   encryptEnvelope,
   openView,
   encodeLink,
-  parseLink,
 } from "./crypto.js";
 
-const ORIGIN = (process.env.DURABLE_PLANS_ORIGIN || "http://127.0.0.1:8787").replace(/\/+$/, "");
-const STORE_DIR = process.env.DURABLE_PLANS_HOME || join(homedir(), ".config", "durable-plans");
-const ROOMS_DIR = join(STORE_DIR, "rooms");
 const INFO = { name: "durable-plans-mcp", version: "0.2.0" };
-
-function ensureStore() {
-  mkdirSync(ROOMS_DIR, { recursive: true, mode: 0o700 });
-}
-
-function getApiKey() {
-  if (process.env.DURABLE_PLANS_KEY) return process.env.DURABLE_PLANS_KEY.trim();
-  const p = join(STORE_DIR, "service.json");
-  if (existsSync(p)) {
-    const data = JSON.parse(readFileSync(p, "utf8"));
-    if (data.key) return data.key;
-  }
-  throw Error("No Durable Pair API key configured. Set DURABLE_PLANS_KEY or save service.json.");
-}
-
-function saveRoom(record) {
-  ensureStore();
-  writeFileSync(join(ROOMS_DIR, record.room + ".json"), JSON.stringify(record, null, 2), { mode: 0o600 });
-}
-
-function loadRoom(id) {
-  if (!/^[0-9a-f-]{36}$/.test(id)) throw Error("Invalid room ID");
-  const p = join(ROOMS_DIR, id + ".json");
-  if (!existsSync(p)) throw Error("No local author key found for this room");
-  return JSON.parse(readFileSync(p, "utf8"));
-}
-
-function deleteLocalRoom(id) {
-  const p = join(ROOMS_DIR, id + ".json");
-  if (existsSync(p)) unlinkSync(p);
-}
 
 async function apiFetch(path, { method = "GET", body, readToken, useApiKey = false } = {}) {
   const headers = {};
   if (readToken) headers["X-Read-Token"] = readToken;
   if (useApiKey) headers["Authorization"] = "Bearer " + getApiKey();
   if (body !== undefined) headers["Content-Type"] = "application/json";
-  const res = await fetch(ORIGIN + path, {
+  const res = await fetch(origin() + path, {
+    redirect: "error",
     method,
     headers,
     body: body !== undefined ? JSON.stringify(body) : undefined,
     signal: AbortSignal.timeout(32_000),
   });
-  const data = await res.json().catch(() => ({ error: `HTTP ${res.status}` }));
-  if (!res.ok) throw Error(data.error || `Request failed (${res.status})`);
-  return data;
+  if (!res.ok) {
+    const hints = {
+      401: "Check your service key with durable-plans-mcp login.",
+      403: "Access denied. Check the key or grant.",
+      404: "Review not found or expired.",
+      409: "Revision conflict. Read the latest revision first.",
+      429: "Quota exceeded. Try again later.",
+    };
+    const detail = await res.json().catch(() => null);
+    const hint = /revoked/i.test(detail?.error) ? "Access revoked." : hints[res.status] || "Request failed.";
+    throw new UserError(`HTTP ${res.status}: ${hint}`);
+  }
+  const data = await res.json();
+  if (!path.endsWith("/envelope")) return data;
+  // Never forward a raw transport response to MCP.
+  const { cursor, revision, closed, expiresAt, deleted, revoked } = data;
+  return { cursor, revision, closed, expiresAt, deleted, revoked };
 }
 
 function validateDocs(input, previous = []) {
-  if (!Array.isArray(input) || !input.length || input.length > 16) throw Error("Provide 1–16 documents");
+  if (!Array.isArray(input) || !input.length || input.length > 16) throw new UserError("Provide 1–16 documents");
   const map = new Map(previous.map((d) => [d.path, d]));
   const seen = new Set();
   for (const d of input) {
-    if (!d || typeof d.path !== "string" || !d.path.trim() || d.path.length > 128) throw Error("Invalid document path");
+    if (!d || typeof d.path !== "string" || !d.path.trim() || d.path.length > 128) throw new UserError("Invalid document path");
     const path = d.path.trim();
-    if (seen.has(path)) throw Error("Duplicate document path: " + path);
+    if (seen.has(path)) throw new UserError("Duplicate document path");
     seen.add(path);
     if (d.url !== undefined) {
-      if (d.content !== undefined) throw Error("Provide url or content, not both");
+      if (d.content !== undefined) throw new UserError("Provide url or content, not both");
       map.set(path, { path, url: d.url });
     } else if (typeof d.content === "string") {
       map.set(path, { path, content: d.content });
     } else {
-      throw Error("Document needs content or url");
+      throw new UserError("Document needs content or url");
     }
   }
   return [...map.values()];
@@ -139,12 +119,13 @@ export class RoomStream {
   }
   async connect(onChange) {
     const { readToken } = await deriveRoomKeys(this.roomKey);
-    const wsUrl = ORIGIN.replace(/^http/, "ws") + `/e/${this.roomId}/live`;
+    const wsUrl = origin().replace(/^http/, "ws") + `/e/${this.roomId}/live`;
     this.ws = new WebSocket(wsUrl);
     this.ws.addEventListener("open", () => this.ws.send(JSON.stringify({ type: "auth", rt: readToken })));
     this.ws.addEventListener("message", (e) => {
-      const m = JSON.parse(String(e.data));
-      if (m.type === "changed") onChange(m.cursor);
+      let m;
+      try { m = JSON.parse(String(e.data)); } catch { return; }
+      if (m?.type === "changed" && Number.isSafeInteger(m.cursor)) onChange(m.cursor);
     });
   }
   close() {
@@ -152,6 +133,7 @@ export class RoomStream {
   }
 }
 
+const storeLink = (room, options) => saveLink(encodeLink(origin(), room, options));
 const str = { type: "string" };
 const int = { type: "integer", minimum: 0 };
 const obj = (properties, required = []) => ({ type: "object", properties, required, additionalProperties: false });
@@ -163,7 +145,7 @@ const docsSchema = {
 const TOOLS = [
   {
     name: "session_create",
-    description: "Create an end-to-end encrypted review. Keys stay local; returns shareable contributor and reader links.",
+    description: "Create an end-to-end encrypted review. Keys stay local; returns local contributor and reader IDs, never links.",
     inputSchema: obj({ title: str, documents: docsSchema }, ["title", "documents"]),
   },
   {
@@ -183,7 +165,7 @@ const TOOLS = [
   },
   {
     name: "session_share",
-    description: "Mint a fresh role-encoded link ('contributor' or 'reader') for an authored review.",
+    description: "Save a private link locally and return its review ID ('contributor' or 'reader') for an authored review.",
     inputSchema: obj({ id: str, role: { type: "string", enum: ["contributor", "reader"] }, label: str }, ["id", "role"]),
   },
   {
@@ -193,7 +175,7 @@ const TOOLS = [
   },
   {
     name: "session_close",
-    description: "Close an authored review (read-only; auto-deletes after 7 days).",
+    description: "Close an authored review and make it read-only. The returned expiresAt is the earlier of the existing deadline and the tier cap.",
     inputSchema: obj({ id: str, message: str }, ["id"]),
   },
   {
@@ -203,12 +185,12 @@ const TOOLS = [
   },
   {
     name: "review_read",
-    description: "As a reviewer, decrypt and read a shared encrypted review link (#v1...).",
+    description: "As a reviewer, decrypt and read a locally imported review by ID.",
     inputSchema: obj({ review: str, version: int, after: int }, ["review"]),
   },
   {
     name: "review_wait",
-    description: "As a reviewer, wait up to 25s for new encrypted events on a shared review link.",
+    description: "As a reviewer, wait up to 25s for new encrypted events using a local review ID.",
     inputSchema: obj({ review: str, after: int, seconds: { ...int, maximum: 25 } }, ["review", "after"]),
   },
   {
@@ -249,6 +231,7 @@ const TOOLS = [
 
 async function runTool(name, a) {
   if (name === "session_create") {
+    if (typeof a.title !== "string" || !a.title.trim()) throw new UserError("Provide a review title.");
     const room = crypto.randomUUID();
     const roomKeyBytes = genRoomKey();
     const roomKey = b64u(roomKeyBytes);
@@ -281,16 +264,17 @@ async function runTool(name, a) {
       revision: created.revision,
       cursor: created.cursor,
       expiresAt: created.expiresAt,
-      contributorUrl: encodeLink(ORIGIN, room, { role: "contributor", roomKey, skB64: contrib.skB64, grant }),
-      readerUrl: encodeLink(ORIGIN, room, { role: "reader", roomKey }),
+      contributorReview: storeLink(room, { role: "contributor", roomKey, skB64: contrib.skB64, grant }),
+      readerReview: storeLink(room, { role: "reader", roomKey }),
       contributorGrantId: grant.claims.id,
     };
   }
 
   if (name === "session_share") {
+    if (!["reader", "contributor"].includes(a.role)) throw new UserError("Choose reader or contributor.");
     const rec = loadRoom(a.id);
     if (a.role === "reader") {
-      return { role: "reader", url: encodeLink(ORIGIN, rec.room, { role: "reader", roomKey: rec.roomKey }) };
+      return { role: "reader", review: storeLink(rec.room, { role: "reader", roomKey: rec.roomKey }) };
     }
     const authorKey = await importPrivateKey(rec.skAuthor);
     const contrib = await genIdentity();
@@ -300,7 +284,7 @@ async function runTool(name, a) {
     return {
       role: "contributor",
       grantId: grant.claims.id,
-      url: encodeLink(ORIGIN, rec.room, { role: "contributor", roomKey: rec.roomKey, skB64: contrib.skB64, grant }),
+      review: storeLink(rec.room, { role: "contributor", roomKey: rec.roomKey, skB64: contrib.skB64, grant }),
     };
   }
 
@@ -395,7 +379,7 @@ async function runTool(name, a) {
   }
 
   if (name === "review_read" || name === "review_wait") {
-    const parsed = parseLink(a.review);
+    const parsed = loadLink(a.review);
     const { contentKey, readToken } = await deriveRoomKeys(parsed.roomKey);
     const q = new URLSearchParams();
     if (a.after != null) q.set("after", String(a.after));
@@ -408,9 +392,9 @@ async function runTool(name, a) {
   }
 
   if (name === "review_comment" || name === "review_participate") {
-    const parsed = parseLink(a.review);
+    const parsed = loadLink(a.review);
     if (parsed.role === "reader" || !parsed.skB64) {
-      throw Error("Read-only review link cannot post comments or approvals");
+      throw new UserError("Read-only review link cannot post comments or approvals");
     }
     const { contentKey, readToken } = await deriveRoomKeys(parsed.roomKey);
     const signerKey = await importPrivateKey(parsed.skB64);
@@ -440,7 +424,7 @@ async function runTool(name, a) {
     return apiFetch(`/e/${parsed.roomId}/envelope`, { method: "POST", readToken, body: { envelope } });
   }
 
-  throw Error("Unknown tool: " + name);
+  throw new UserError("Unknown tool");
 }
 
 async function handleRpc(req) {
@@ -462,14 +446,36 @@ async function handleRpc(req) {
       const out = await runTool(p.name, p.arguments ?? {});
       return reply({ content: [{ type: "text", text: JSON.stringify(out) }], isError: false });
     } catch (e) {
-      return reply({ content: [{ type: "text", text: e.message }], isError: true });
+      return reply({ content: [{ type: "text", text: message(e) }], isError: true });
     }
   }
   return err(-32601, "Method not found");
 }
 
 // Run stdio loop when executed directly.
-if (import.meta.url === "file://" + process.argv[1]) {
+if (process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href) {
+  const [, , command, ...extra] = process.argv;
+  const usage = "Usage: durable-plans-mcp [--approved-origin ORIGIN | login | import | --help]\nNo arguments: MCP stdio. login/import: redirect a private key/link file on stdin.";
+  try {
+    if (command === undefined || command === "--approved-origin") {
+      if (command && extra.length !== 1) throw new UserError(usage);
+      // The approval must come from the trusted launcher, not the injected environment.
+      if (command || process.env.DURABLE_PLANS_KEY?.trim()) {
+        if (origin() !== extra[0])
+          throw new UserError("Origin not approved. Pin the trusted service with --approved-origin and check DURABLE_PLANS_ORIGIN.");
+      }
+      startStdio();
+    } else if (extra.length) throw new UserError(usage);
+    else if (command === "--help" || command === "-h") console.log(usage);
+    else if (command === "login" || command === "import") setup(command);
+    else throw new UserError(usage);
+  } catch (e) {
+    console.error(message(e));
+    process.exitCode = 1;
+  }
+}
+
+function startStdio() {
   const rl = createInterface({ input: process.stdin, crlfDelay: Infinity });
   rl.on("line", async (line) => {
     const trimmed = line.trim();
@@ -479,7 +485,7 @@ if (import.meta.url === "file://" + process.argv[1]) {
       const res = await handleRpc(req);
       if (res) process.stdout.write(JSON.stringify(res) + "\n");
     } catch (e) {
-      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: e.message } }) + "\n");
+      process.stdout.write(JSON.stringify({ jsonrpc: "2.0", id: null, error: { code: -32700, message: "Invalid JSON-RPC request" } }) + "\n");
     }
   });
 }

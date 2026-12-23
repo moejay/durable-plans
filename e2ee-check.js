@@ -1,9 +1,9 @@
-// End-to-end verification of E2EE Durable Plans on live workerd:
+// End-to-end verification of E2EE Durable Pair on disposable workerd:
 // Self-serve keys -> stdio MCP bridge -> zero-knowledge DO storage -> Chromium contributor/reader -> AI reviewer -> v2 -> revoke -> pause -> delete.
 import assert from "node:assert/strict";
 import { spawn } from "node:child_process";
 import { createInterface } from "node:readline";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { chromium } from "playwright-core";
@@ -25,7 +25,7 @@ let server, ORIGIN;
 const tempHome = mkdtempSync(join(tmpdir(), "dp-e2ee-"));
 
 function spawnMcp(envExtra = {}) {
-  const proc = spawn("node", ["mcp-bridge.js"], {
+  const proc = spawn("node", ["mcp-bridge.js", "--approved-origin", ORIGIN], {
     env: { PATH: process.env.PATH, HOME: tempHome, DURABLE_PLANS_ORIGIN: ORIGIN, DURABLE_PLANS_HOME: tempHome, ...envExtra },
     stdio: ["pipe", "pipe", "inherit"],
   });
@@ -105,11 +105,15 @@ try {
       { path: "Check.html", content: formHtml },
     ],
   });
-  assert.ok(created.contributorUrl.includes("#v1.c."));
-  assert.ok(created.readerUrl.includes("#v1.r."));
+  assert(!JSON.stringify(created).includes("#v1."));
+  const link = (review) => JSON.parse(readFileSync(join(tempHome, "links", ...review.split(".")) + ".json", "utf8")).url;
+  const contributorUrl = link(created.contributorReview);
+  const readerUrl = link(created.readerReview);
+  assert.ok(contributorUrl.includes("#v1.c."));
+  assert.ok(readerUrl.includes("#v1.r."));
 
   // Verify zero-knowledge on the server: raw ciphertext has NO plaintext strings
-  const parsedReader = parseLink(created.readerUrl);
+  const parsedReader = parseLink(readerUrl);
   const { readToken } = await deriveRoomKeys(parsedReader.roomKey);
   const rawView = await fetch(`${ORIGIN}/e/${created.id}/view`, { headers: { "X-Read-Token": readToken } });
   assert.equal(rawView.status, 200);
@@ -127,7 +131,7 @@ try {
   browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH });
   const contribPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   contribPage.setDefaultTimeout(5000);
-  await contribPage.goto(created.contributorUrl);
+  await contribPage.goto(contributorUrl);
   await contribPage.waitForSelector("#title");
   assert.equal(await contribPage.innerText("#title"), secretTitle);
   assert.match(await contribPage.innerText("article"), /ALPHA-9942/);
@@ -149,7 +153,7 @@ try {
   // 4. Chromium Reader link: decrypts everything, read-only UI, server rejects forged writes
   const readerPage = await browser.newPage({ viewport: { width: 1280, height: 800 } });
   readerPage.setDefaultTimeout(5000);
-  await readerPage.goto(created.readerUrl);
+  await readerPage.goto(readerUrl);
   await readerPage.waitForFunction((t) => document.querySelector("#title")?.textContent === t, secretTitle);
   await readerPage.locator("#feed p", { hasText: "Encrypted human feedback from Mina" }).waitFor();
   assert.match(await readerPage.innerText("#closed"), /Read-only encrypted link/);
@@ -166,12 +170,12 @@ try {
 
   // 5. Second stdio MCP bridge as AI Reviewer
   reviewerMcp = spawnMcp();
-  const revView = await reviewerMcp.tool("review_read", { review: created.contributorUrl });
+  const revView = await reviewerMcp.tool("review_read", { review: created.contributorReview });
   assert.equal(revView.title, secretTitle);
   assert.equal(revView.role, "contributor");
   assert.ok(revView.events.some((e) => e.message === "Encrypted human feedback from Mina"));
   await reviewerMcp.tool("review_comment", {
-    review: created.contributorUrl,
+    review: created.contributorReview,
     name: "ReviewBot",
     base: 1,
     path: "Plan.md",
@@ -180,7 +184,7 @@ try {
   });
   await assert.rejects(
     reviewerMcp.tool("review_comment", {
-      review: created.readerUrl,
+      review: created.readerReview,
       name: "SneakyBot",
       base: 1,
       path: "Plan.md",
@@ -208,14 +212,14 @@ try {
   const revoked = await authorMcp.tool("session_revoke", { id: created.id, grantId: created.contributorGrantId });
   await assert.rejects(
     reviewerMcp.tool("review_comment", {
-      review: created.contributorUrl,
+      review: created.contributorReview,
       name: "ReviewBot",
       base: 2,
       path: "Plan.md",
       message: "After revoke",
     }),
     // The handle-based MCP bridge sanitizes server errors.
-    { message: created.contributorReview ? "HTTP 400: Request failed." : "Invalid request" },
+    { message: "HTTP 400: Request failed." },
   );
   const after = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
   assert.equal(after.status, 200);

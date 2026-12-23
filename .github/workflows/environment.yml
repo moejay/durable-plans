@@ -15,26 +15,11 @@ jobs:
       - run: npm ci --ignore-scripts
       - run: node scripts/check-env.js
       - run: npm run env:test
-      # Exercise the reviewed interface separately until #4 lands.
-      - uses: actions/checkout@v4
-        with:
-          ref: 2c914287ac3ce3234f9c7ab9c8aad8375b0db483
-          path: node_modules/bridge-contract
-          persist-credentials: false
-          sparse-checkout: |
-            mcp-bridge.js
-            store.js
-            crypto.js
-            /package.json
-            /LICENSE
-            /npm/package.json
-            /npm/prepare.js
-          sparse-checkout-cone-mode: false
-      - run: node scripts/env-launch-test.js node_modules/bridge-contract/mcp-bridge.js
+      - name: Exercise the source bridge
+        run: node scripts/env-launch-test.js mcp-bridge.js
       - name: Exercise the installed bridge executable offline
         run: |
-          cd node_modules/bridge-contract/npm
-          npm pack --offline --silent
-          npm install --offline --ignore-scripts --no-audit --no-fund --prefix ../installed ./*.tgz
-          cd ../../..
-          node scripts/env-launch-test.js node_modules/bridge-contract/installed/node_modules/.bin/durable-plans-mcp
+          sandbox=$(mktemp -d)
+          (cd npm && npm pack --offline --silent --pack-destination "$sandbox")
+          npm install --offline --ignore-scripts --no-audit --no-fund --prefix "$sandbox" "$sandbox"/*.tgz
+          node scripts/env-launch-test.js "$sandbox/node_modules/.bin/durable-plans-mcp"
