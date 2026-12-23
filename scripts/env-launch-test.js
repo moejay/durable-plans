@@ -5,7 +5,7 @@ import { existsSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
-// Supply a trusted checkout of the --approved-origin bridge, not a PATH lookup.
+// Supply the trusted source or installed bin directly, never a PATH lookup.
 const bridge = resolve(process.argv[2]);
 const bin = resolve('node_modules/.bin/dotenvx');
 const cwd = mkdtempSync(join(tmpdir(), 'dp-launch-'));
@@ -28,10 +28,11 @@ try {
   `);
   const input = ['initialize', 'ping'].map((method, id) =>
     JSON.stringify({ jsonrpc: '2.0', method, id: id + 1, params: {} }) + '\n').join('');
+  const command = bridge.endsWith('.js') ? [process.execPath, bridge] : [bridge];
   function launch(overrides, accept) {
     const { status, stdout, stderr } = spawnSync(bin, ['run', '--quiet', '--strict', '--redact',
-      '-f', file, '--', process.execPath, '--require', guard, bridge, '--approved-origin', pin], {
-      cwd, env: { ...env, DURABLE_PLANS_KEY: canary, ...overrides }, input,
+      '-f', file, '--', ...command, '--approved-origin', pin], {
+      cwd, env: { ...env, NODE_OPTIONS: `--require=${JSON.stringify(guard)}`, DURABLE_PLANS_KEY: canary, ...overrides }, input,
       encoding: 'utf8', timeout: 15000,
     });
     assert.ok(!existsSync(join(cwd, 'network-attempt')), 'Unexpected network attempt');

@@ -13,6 +13,7 @@ export function reviewServer(origin,allowed=()=>true){
   function route(url){
     const clean=url.split('?')[0];
     if(clean==='/')return 'home';
+    if(url==='/Manrope-latin.woff2')return 'font';
     if(url==='/review.js')return 'bridge';
     if(/^\/api\/(challenge|keys|report)$/.test(clean))return 'api';
     const ematch=/^\/e\/([0-9a-f-]{36})(?:\/(create|view|check|wait|envelope|live))?$/.exec(clean);

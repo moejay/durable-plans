@@ -30,7 +30,7 @@ node_modules/.bin/dotenvx run --quiet --strict --redact -f .env.project -- durab
 
 Use trusted executables, a reviewed file and a sanitized process environment. Never construct the approval argument from dotenvx, the file, or an inherited variable. Inherited values can win; do not override them silently. The bridge must compare its effective service origin to the independent literal before starting stdio or sending credentials. Do not use an older bridge or retry without the pin. Keep diagnostics off stdout; redaction is not a substitute for secret isolation.
 
-Run `node scripts/env-launch-test.js /path/to/trusted-checkout/mcp-bridge.js` against #4 at `2c914287ac3ce3234f9c7ab9c8aad8375b0db483` as in CI. It uses a disposable home and canary, blocks bridge network attempts, and checks JSON-RPC output and silent stdout on rejection.
+Run `node scripts/env-launch-test.js /path/to/trusted-checkout/mcp-bridge.js` against #4 at `2c914287ac3ce3234f9c7ab9c8aad8375b0db483` as in CI. CI repeats this check with the installed `durable-plans-mcp` executable from an offline local pack of that same revision. The test uses a disposable home and canary, blocks bridge network attempts, and checks JSON-RPC output and silent stdout on rejection.
 
 ## Policy
 

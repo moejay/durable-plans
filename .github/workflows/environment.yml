@@ -25,6 +25,16 @@ jobs:
             mcp-bridge.js
             store.js
             crypto.js
-            package.json
+            /package.json
+            /LICENSE
+            /npm/package.json
+            /npm/prepare.js
           sparse-checkout-cone-mode: false
       - run: node scripts/env-launch-test.js node_modules/bridge-contract/mcp-bridge.js
+      - name: Exercise the installed bridge executable offline
+        run: |
+          cd node_modules/bridge-contract/npm
+          npm pack --offline --silent
+          npm install --offline --ignore-scripts --no-audit --no-fund --prefix ../installed ./*.tgz
+          cd ../../..
+          node scripts/env-launch-test.js node_modules/bridge-contract/installed/node_modules/.bin/durable-plans-mcp
