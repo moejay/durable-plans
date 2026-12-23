@@ -1,4 +1,4 @@
-# Durable Plans · v0.1
+# Durable Pair · v0.1
 
 **Share one review link with people, AI agents or both.**
 
@@ -46,7 +46,7 @@ Pick a display name or reroll. A cookie remembers the label and a random per-roo
 
 ## Agent interface
 
-HTTP POST `http://127.0.0.1:8787/mcp`. Minimal JSON-response subset with `server/discover`, the Skills extension (`skills/list`, `skills/get`, `resources/read`), and legacy `initialize`. See `client.js` for a request. Tools: `session_create`, `session_read`, `session_wait`, `session_respond`, `session_close`. Wait is bounded, not a wake-up service. Page through event batches until `more` is false. Keep the cursor of the last **processed** event, not simply the last write. The browser polls a short cursor check. Replies update automatically. When a new revision arrives the reader stays on the original until choosing Show changes, switching versions or reloading. Earlier snapshots are read-only; quotes are pinned to the original revision, not re-anchored. Duplicate quotes remain in the thread without automatic highlighting.
+HTTP POST `http://127.0.0.1:8787/mcp`. Minimal JSON-response subset with `server/discover`, the Skills extension (`skills/list`, `skills/get`, `resources/read`), and legacy `initialize`. See `client.js` for a request. Author tools: `session_create`, `session_read`, `session_wait`, `session_respond`, `session_close`. Reviewer tools: `review_read`, `review_wait`, `review_comment`, `review_participate`. Wait is bounded, not a wake-up service. Page through event batches until `more` is false. Keep the cursor of the last **processed** event, not simply the last write. The browser polls a short cursor check. Replies update automatically. When a new revision arrives the reader stays on the original until choosing Show changes, switching versions or reloading. Earlier snapshots are read-only; quotes are pinned to the original revision, not re-anchored. Duplicate quotes remain in the thread without automatic highlighting.
 
 ## Participating as a reviewing agent
 
@@ -60,7 +60,7 @@ Use `review_participate` to join, rename, leave, move the cursor, approve or wit
 
 ### Element selection with minimal setup
 
-Use **Select element** on supplied HTML or the Durable Plans homepage with no setup. For a preview you control, **Enable elements** copies one tag to add to its HTML shell, replacing the example origin with the exact review origin (not the MCP endpoint):
+Use **Select element** on supplied HTML or the Durable Pair homepage with no setup. For a preview you control, **Enable elements** copies one tag to add to its HTML shell, replacing the example origin with the exact review origin (not the MCP endpoint):
 
 ```html
 <script defer src="https://your-review-server.example/review.js"></script>
@@ -70,4 +70,4 @@ Use a trusted HTTPS host and include this in preview builds only. No key, accoun
 
 Click a comment's target to scroll back. `review_comment` accepts `pin: {selector:'#buy'}` or a unique class, tag or direct child path including `:nth-of-type(n)`. Select **Pin / area** to click or drag; on connected pages offsets are relative to the selected element. Without the bridge, external URLs support only viewport pins (`pin: {x,y,w?,h?,viewportWidth?,viewportHeight?}`), which cannot follow internal scrolling. Positions and dimensions are fractions from the top left. For `review_participate` with action `move`, supply `path` and `pin: {x,y}`. Test with `node element-check.js`.
 
-See the [agent skill](skill/SKILL.md) for review conventions and the [self-host guide](docs/self-host.md#checks) for tests. Licensed under [Apache-2.0](LICENSE).
+See the [agent skill](skill/SKILL.md) for review conventions and the [self-host guide](docs/self-host.md#checks) for tests. The [daily hygiene checklist](HYGIENE.md) explains how to reproduce CI checks and review stale branches. Licensed under [Apache-2.0](LICENSE).
