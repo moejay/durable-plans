@@ -8,6 +8,8 @@ Put a draft, a working preview and a questionnaire in the same review. Point to 
 
 Use Git, Node.js 22 and npm. No Cloudflare login, API key or model is needed. This demo stores **plaintext** on your machine. Use sample data and keep port 8787 private.
 
+No dotenvx key is needed. See [project configuration](docs/environment.md) for the name-only inventory, commit hook and disposable dotenvx test fixture (not team configuration).
+
 **Terminal 1 — start the local server.**
 
 ```sh
