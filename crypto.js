@@ -137,6 +137,16 @@ export async function encryptEnvelope(contentKey, signerPrivateKey, grant, heade
   return grant ? { header, ciphertext, sig, grant } : { header, ciphertext, sig };
 }
 
+async function verifyGrant(pkAuthor, grant, room) {
+  const c = grant?.claims;
+  if (!c || c.room !== room || c.epoch !== 1 || !["reader", "contributor"].includes(c.role) ||
+      typeof c.id !== "string" || c.id.length < 8 || typeof c.pk !== "string") {
+    throw Error("Invalid capability grant");
+  }
+  if (!(await verifyObj(pkAuthor, c, grant.sig))) throw Error("Invalid grant signature");
+  return c;
+}
+
 export async function verifyEnvelope(pkAuthorB64, envelope, expectedRoom, revokedSet = new Set()) {
   if (!envelope || typeof envelope !== "object") throw Error("Invalid envelope");
   const { header, ciphertext, sig, grant } = envelope;
@@ -144,19 +154,15 @@ export async function verifyEnvelope(pkAuthorB64, envelope, expectedRoom, revoke
     throw Error("Malformed envelope");
   }
   if (header.room !== expectedRoom) throw Error("Room mismatch");
+  if (header.epoch !== 1) throw Error("Unsupported envelope epoch");
   if (typeof header.msgId !== "string" || header.msgId.length < 8) throw Error("Invalid message ID");
   let role = "author";
   let signerPk = pkAuthorB64;
   let grantId = "author";
   if (grant) {
-    const c = grant.claims;
-    if (!c || c.room !== expectedRoom || typeof c.id !== "string" || typeof c.pk !== "string") {
-      throw Error("Invalid capability grant");
-    }
+    const c = await verifyGrant(pkAuthorB64, grant, expectedRoom);
     if (header.grantId !== c.id) throw Error("Grant ID mismatch");
     if (revokedSet.has(c.id)) throw Error("Access link was revoked");
-    const validGrant = await verifyObj(pkAuthorB64, c, grant.sig);
-    if (!validGrant) throw Error("Invalid grant signature");
     role = c.role;
     signerPk = c.pk;
     grantId = c.id;
@@ -182,6 +188,60 @@ export async function decryptEnvelope(contentKey, envelope) {
     unb64u(ciphertext),
   );
   return JSON.parse(dec.decode(plain));
+}
+
+const EVENT_KINDS = {
+  revise: ["created", "revision"],
+  comment: ["comment", "question", "edit", "reply", "response"],
+  vote: ["approve", "withdraw"],
+  revoke: ["revoked"],
+  close: ["closed"],
+};
+
+// V1 reader links carry no public key. Author records pin it locally;
+// contributor links carry an author-signed grant. Neither proves freshness.
+export async function openView(contentKey, raw, room, options = {}) {
+  const { link, wait = false, version } = options;
+  const pkAuthor = Object.hasOwn(options, "pkAuthor") ? options.pkAuthor : raw.pkAuthor;
+  if (!room || raw.room !== room) throw Error("Room mismatch");
+  if (!pkAuthor || raw.pkAuthor !== pkAuthor) throw Error("Author key mismatch");
+  if (link?.role === "contributor") {
+    const claims = await verifyGrant(pkAuthor, link.grant, room);
+    if (claims.role !== "contributor") throw Error("Invalid contributor link");
+  }
+  let snap = null;
+  if (!wait) {
+    if (raw.version !== (version ?? raw.revision)) throw Error("Unexpected snapshot version");
+    const { role } = await verifyEnvelope(pkAuthor, raw.snapshot, room);
+    const { action, base } = raw.snapshot.header;
+    if (role !== "author" || action !== "revise" || !Number.isSafeInteger(base) || base < 0 ||
+        base + 1 !== raw.version) throw Error("Invalid revision snapshot");
+    snap = await decryptEnvelope(contentKey, raw.snapshot);
+  }
+
+  // Revocation is prospective: previously accepted comments remain readable.
+  // The snapshot also appears in events, so deduplicate only within the page.
+  const seen = new Set();
+  const events = [];
+  for (const ev of raw.events) {
+    await verifyEnvelope(pkAuthor, ev, room);
+    const { msgId, at, action, base } = ev.header;
+    if (seen.has(msgId)) throw Error("Replayed event");
+    seen.add(msgId);
+    if ((action === "revise" && base + 1 !== ev.revision) ||
+        (["comment", "vote"].includes(action) && base !== ev.revision)) throw Error("Event revision mismatch");
+    // A signed but unreadable comment must not hide the rest of the review.
+    // Never substitute plaintext for a failed signature or failed snapshot.
+    let plain;
+    try {
+      plain = await decryptEnvelope(contentKey, ev);
+      if (!EVENT_KINDS[action]?.includes(plain.kind)) throw Error("Unexpected event kind");
+    } catch {
+      plain = { kind: "comment", by: "Unknown", message: "[Unreadable event]" };
+    }
+    events.push({ ...plain, id: ev.cursor, at, revision: ev.revision });
+  }
+  return { snap, events };
 }
 
 export async function encryptPresence(presenceKey, obj) {
