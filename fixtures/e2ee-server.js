@@ -1,9 +1,10 @@
 import { spawn } from "node:child_process";
 import { once } from "node:events";
 import { readFileSync, writeFileSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { join } from "node:path";
 import { createInterface } from "node:readline";
 import { build } from "esbuild";
+import workerd from "workerd";
 
 // Only this test entry point supplies edge metadata, bindings and offline provider I/O.
 export async function startServer(cwd) {
@@ -28,7 +29,8 @@ export async function startServer(cwd) {
       } };
     ` },
   });
-  const child = spawn(resolve("node_modules/.bin/workerd"), [
+  // CI skips postinstall, leaving a JS shim that doesn't forward control fd 3.
+  const child = spawn(workerd.default, [
     "serve", "--control-fd", "3", "--socket-addr", "http=127.0.0.1:0", "wrangler.json",
   ], { cwd, env: { PWD: cwd }, stdio: ["ignore", "ignore", "inherit", "pipe"] });
   const exited = once(child, "exit");
