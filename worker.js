@@ -427,7 +427,7 @@ export default {
     if(url.pathname==='/' && req.method==='GET')return new Response(data.home,{headers:{...headers,'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; connect-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"}});
     const match = url.pathname.match(/^\/r\/([0-9a-f-]{36})(?:\/(view|check|feedback|live))?$/);
     if (!match)
-      return new Response("Durable Plans · Run npm run demo for a review link. MCP: /mcp", {
+      return new Response("Durable Pair · Run npm run demo for a review link. MCP: /mcp", {
         status: url.pathname === "/" ? 200 : 404,
       });
     const [, id, op] = match;

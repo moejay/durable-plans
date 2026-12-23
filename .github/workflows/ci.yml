@@ -1,0 +1,43 @@
+name: CI
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    - cron: '17 10 * * *'
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          fetch-depth: ${{ github.event_name == 'schedule' && '0' || '1' }}
+      - name: Daily branch inventory (oldest first)
+        if: github.event_name == 'schedule'
+        run: git for-each-ref --sort=committerdate --format='%(committerdate:short) %(refname:short)' refs/remotes/origin
+      - name: Guard tracked files
+        run: bash .github/guard.sh
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check JavaScript syntax
+        run: git ls-files -z '*.js' '*.mjs' '*.cjs' | xargs -0 -r -n1 node --check --
+      - run: npm ci --ignore-scripts --no-audit --no-fund
+      - run: npm run build && node --check dist/worker.js
+      - run: node --test test/*.test.js
+      - name: Integration tests with disposable workerd
+        shell: bash
+        run: |
+          setsid node_modules/.bin/workerd serve --socket-addr http=127.0.0.1:8787 wrangler.json &
+          pid=$!
+          # Stop both the npm wrapper and the native server.
+          trap 'kill -- "-$pid" 2>/dev/null || true' EXIT
+          curl -fsS --retry 10 --retry-connrefused --retry-delay 1 --max-time 3 http://127.0.0.1:8787/ -o /dev/null
+          kill -0 "$pid"
+          npm test
