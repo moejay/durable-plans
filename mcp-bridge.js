@@ -175,7 +175,7 @@ const TOOLS = [
   },
   {
     name: "session_close",
-    description: "Close an authored review (read-only; auto-deletes after 7 days).",
+    description: "Close an authored review and make it read-only. The returned expiresAt is the earlier of the existing deadline and the tier cap.",
     inputSchema: obj({ id: str, message: str }, ["id"]),
   },
   {
