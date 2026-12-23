@@ -40,7 +40,7 @@ npm run demo
 ## Which interface should I use?
 
 - **Local reviews (`/r/`)**: the demo, CLI and HTTP Model Context Protocol (MCP) endpoint below. Anyone who can reach the review link can read all revisions and answers and comment while it's open. Only the author handle can publish revisions or close the review. Use trusted HTML only. A snapshot must contain 1–16 documents and serialize to less than 450,000 UTF-8 bytes. There is no automatic cleanup for these reviews.
-- **Encrypted rooms (`/e/`)**: a separate [local stdio bridge](mcp-bridge.js), not a switch on the demo. Reviews are encrypted on your device before they reach the server. Anyone with the full review link can read the review. Share carefully. See [secret handling](docs/self-host.md#protect-credentials-and-review-data) before using it.
+- **Encrypted rooms (`/e/`)**: a separate [local stdio bridge](npm/README.md), not a switch on the demo. Reviews are encrypted on your device before they reach the server. Creating a room requires a service key from a [configured service](docs/self-host.md#encrypted-room-access). Anyone with the full link can read the review. Give agents only local review IDs; follow the bridge guide for private link handoff.
 
 ## Work with the local review
 
