@@ -1,6 +1,6 @@
 # Self-host a review on a private network
 
-Start with the [local demo](../README.md#try-a-review-on-your-computer). Keep `npm start` running on the host. The demo uses a local SQLite-backed Durable Object, not a Cloudflare account. Do not bind `workerd` to a public interface, forward its port or put a public proxy in front of it.
+Start with the [local demo](../README.md#try-a-review-on-your-computer). Keep `npm start` running on the host. The demo stores **plaintext** in a local SQLite-backed Durable Object. It needs no Cloudflare account or provider credentials. Sharing it over HTTPS protects the connection, not the stored data. Do not bind `workerd` to a public interface, forward its port or put a public proxy in front of it.
 
 ## Share with another device
 
@@ -26,7 +26,7 @@ Stop the gateway with Ctrl+C and check that the peer can no longer reload throug
 
 - Treat the gateway link as access to the review. A display name is not proof of identity. Never include secrets in a document, answer or comment.
 - Keep `.session.json` and archived `.session-*.json` private: they contain author credentials. Protect `.cloudflare/` (local data) and `.share/` (gateway ownership) together. Closing a local review makes it read-only, not private. Keep sensitive files out of Git, shared folders and support bundles.
-- The optional encrypted stdio bridge reads `DURABLE_PLANS_KEY` or `service.json` under `~/.config/durable-plans/` by default. Protect this directory, especially `rooms/` (author keys) and `invites/` (bearer configs). Use a secret manager or owner-only files. A gateway invite is not a bridge API key.
+- Protect `~/.config/durable-plans/`, including `invites/` (gateway bearer configs) and the default bridge store (`service.json`, `rooms/` and `links/`). These files are not encrypted at rest. A gateway invite is not a bridge service key.
 - Encrypted links include a secret after `#`. Share the full link privately only with its intended recipient. Use a reader link for read-only access. Never log review links, CLI output, request bodies, tokens or keys; avoid screenshots, terminal recording and shared clipboard history.
 
 ## Optional remote agent access
@@ -49,7 +49,22 @@ Both gateways now serve `/mcp` to authenticated clients, the selected local demo
 | Peer cannot connect or sees a 502 | Check peer policy, port and firewall, then verify the local server is still running. For a Serve port conflict, inspect `tailscale serve status` before changing any existing service. |
 | `403 Local only` or feedback rejected | Use the exact printed origin. The worker checks host and origin; the gateway checks origin on feedback. Do not disable these checks. |
 
+## Encrypted room access
+
+The [stdio bridge](../npm/README.md) creates `/e/` rooms with a saved service key or an injected `DURABLE_PLANS_KEY`. With an injected key, pin `--approved-origin` to a trusted literal independent of `DURABLE_PLANS_ORIGIN`. Reviewers need no service key. A human shares the full link privately; agents use local review IDs, never the link files.
+
+**The stock demo cannot issue keys.** Without provider configuration, `GET /api/challenge` and `POST /api/keys` return 503. A configured Worker needs a stable `ACCOUNT_HASH_SECRET` (at least 32 characters) and the [bindings](environment.md#inventory-tracked-sources-only-names-only) for the chosen tier:
+
+- **Anonymous:** `/api/challenge` returns Turnstile mode and the public site key. `/api/keys` verifies `botToken` with Siteverify, checks the hostname and requires a trusted edge-supplied `CF-Connecting-IP`.
+- **GitHub:** `/api/keys` verifies an existing `githubToken` against the configured OAuth App. This is not a sign-in page.
+
+`POST /api/admin/pause` returns 403 unless `ADMIN_SECRET` is set and `X-Admin-Secret` matches. There is no default admin credential.
+
+**Before upgrading existing encrypted rooms:** back up the private store and server data together. Pre-tier keys and rooms without verified ownership are rejected. The new revision reader expects chunked snapshots; there is no automatic conversion of old records. A new service key or link import does not migrate a room. Preserve an isolated copy of the compatible version and verify recovery before switching. Legacy bridge records without an origin work only at the default loopback origin.
+
 ## Checks
+
+For an **offline provider test**, run `npm ci`, `npm run build` and `node npm/check.js` from a clean checkout. The check starts its own disposable loopback worker with test bindings and simulated provider responses. It needs neither `npm start` nor real credentials and does not verify live providers.
 
 With `npm start` running, run `npm test` from the same checkout. Expect three passing tests and zero failures. Tests create separate reviews.
 
@@ -57,7 +72,7 @@ Browser tests: with Chromium, `playwright-core` and `@modelcontextprotocol/sdk` 
 
 ## Production boundary: packaging only
 
-There is no public deployment recipe for this checkout. The worker rejects non-loopback hosts. `/api/challenge` uses `local-turnstile-sim`, not real Turnstile verification. The admin pause endpoint has a development fallback for `ADMIN_SECRET`. A real service must fail closed without a managed admin secret and enforce verified anonymous and GitHub account tiers, quotas, view caps, retention and account pauses. Do not treat the local controls as production protection.
+There is no public deployment recipe for this checkout. The worker rejects non-loopback hosts even with provider bindings configured.
 
 To check the Workers bundle **without uploading**, run from the repository root:
 
