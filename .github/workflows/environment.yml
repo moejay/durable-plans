@@ -1,0 +1,25 @@
+name: Project environment
+on: [push, pull_request]
+permissions:
+  contents: read
+jobs:
+  environment:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - run: npm ci --ignore-scripts
+      - run: node scripts/check-env.js
+      - run: npm run env:test
+      - name: Exercise the source bridge
+        run: node scripts/env-launch-test.js mcp-bridge.js
+      - name: Exercise the installed bridge executable offline
+        run: |
+          sandbox=$(mktemp -d)
+          (cd npm && npm pack --offline --silent --pack-destination "$sandbox")
+          npm install --offline --ignore-scripts --no-audit --no-fund --prefix "$sandbox" "$sandbox"/*.tgz
+          node scripts/env-launch-test.js "$sandbox/node_modules/.bin/durable-plans-mcp"

@@ -13,7 +13,7 @@ import {
   importPrivateKey,
   mintGrant,
   encryptEnvelope,
-  decryptEnvelope,
+  openView,
   encodeLink,
 } from "./crypto.js";
 
@@ -92,13 +92,8 @@ function deriveParticipants(events, revision) {
   return { participants: list, approvals: { revision, count, total: list.length } };
 }
 
-async function decryptView(contentKey, raw) {
-  const snap = raw.snapshot ? await decryptEnvelope(contentKey, raw.snapshot) : null;
-  const events = [];
-  for (const ev of raw.events ?? []) {
-    const plain = await decryptEnvelope(contentKey, ev);
-    events.push({ id: ev.cursor, at: ev.header.at, revision: ev.revision, ...plain });
-  }
+async function decryptView(contentKey, raw, room, options) {
+  const { snap, events } = await openView(contentKey, raw, room, options);
   return {
     id: raw.room,
     title: snap?.title,
@@ -316,7 +311,7 @@ async function runTool(name, a) {
     if (a.seconds != null) q.set("seconds", String(a.seconds));
     const ep = name === "session_wait" ? "wait" : "view";
     const raw = await apiFetch(`/e/${rec.room}/${ep}${q.size ? "?" + q : ""}`, { readToken, useApiKey: true });
-    return decryptView(contentKey, raw);
+    return decryptView(contentKey, raw, rec.room, { pkAuthor: rec.pkAuthor, version: a.version, wait: ep === "wait" });
   }
 
   if (name === "session_respond") {
@@ -324,7 +319,7 @@ async function runTool(name, a) {
     const { contentKey, readToken } = await deriveRoomKeys(rec.roomKey);
     const authorKey = await importPrivateKey(rec.skAuthor);
     const curRaw = await apiFetch(`/e/${rec.room}/view`, { readToken, useApiKey: true });
-    const cur = await decryptView(contentKey, curRaw);
+    const cur = await decryptView(contentKey, curRaw, rec.room, { pkAuthor: rec.pkAuthor });
     const isRevise = Array.isArray(a.documents);
     const action = isRevise ? "revise" : "comment";
     const payload = isRevise
@@ -392,7 +387,7 @@ async function runTool(name, a) {
     if (a.seconds != null) q.set("seconds", String(a.seconds));
     const ep = name === "review_wait" ? "wait" : "view";
     const raw = await apiFetch(`/e/${parsed.roomId}/${ep}${q.size ? "?" + q : ""}`, { readToken });
-    const view = await decryptView(contentKey, raw);
+    const view = await decryptView(contentKey, raw, parsed.roomId, { link: parsed, version: a.version, wait: ep === "wait" });
     return { ...view, role: parsed.role };
   }
 

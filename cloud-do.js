@@ -3,8 +3,52 @@ import { DurableObject } from "cloudflare:workers";
 import { sha256B64, verifyEnvelope, b64u } from "./crypto.js";
 
 const DAY_MS = 86_400_000;
-const CREATE_TTL_DAYS = 30;
-const CLOSED_TTL_DAYS = 7;
+const TIERS = {
+  anonymous: { roomsPerDay: 3, snapshotBytes: 256 * 1024, ttlDays: 7, closedDays: 2, fetches: 1000 },
+  github: { roomsPerDay: 20, snapshotBytes: 2 * 1024 * 1024, ttlDays: 30, closedDays: 7 },
+};
+const digest = (s) => typeof s === "string" && /^[\w-]{43}$/.test(s);
+const failure = (e) => e instanceof HttpError
+  ? { status: e.status, body: { error: e.message } }
+  : { status: 400, body: { error: "Invalid request" } };
+
+// Keep each SQLite KV value below the row limit, and share revisions with the event log.
+function storeRevision(kv, meta, envelope) {
+  const text = JSON.stringify(envelope);
+  const prefix = `rev:${meta.revision}:`;
+  let parts = 0;
+  for (let i = 0; i < text.length; i += 512 * 1024) {
+    kv.put(prefix + parts++, text.slice(i, i + 512 * 1024));
+  }
+  kv.put(prefix + "count", parts);
+  kv.put("ev:" + meta.cursor, { cursor: meta.cursor, revision: meta.revision });
+}
+
+function revision(kv, version) {
+  const prefix = `rev:${version}:`;
+  const count = kv.get(prefix + "count");
+  let text = "";
+  for (let i = 0; i < count; i++) text += kv.get(prefix + i);
+  return JSON.parse(text);
+}
+
+// Reject unrecognized cleartext fields rather than persisting arbitrary client JSON.
+function validateWire(env) {
+  const only = (obj, fields) => obj && Object.keys(obj).every(k => fields.includes(k));
+  const id = s => typeof s === "string" && /^[\w-]{8,128}$/.test(s);
+  const h = env?.header;
+  const g = env?.grant;
+  ok(only(env, ["header", "ciphertext", "sig", "grant"]) &&
+    only(h, ["room", "epoch", "action", "base", "grantId", "targetGrantId", "msgId", "iv", "at"]) &&
+    id(h.msgId) && (h.grantId === "author" || id(h.grantId)) &&
+    (h.targetGrantId === undefined || id(h.targetGrantId)) &&
+    h.epoch === 1 && [h.base, h.at].every(Number.isSafeInteger) &&
+    typeof h.iv === "string" && /^[\w-]{16}$/.test(h.iv) &&
+    typeof env.ciphertext === "string" && /^[\w-]{22,}$/.test(env.ciphertext) &&
+    (g === undefined || (only(g, ["claims", "sig"]) && only(g.claims, ["room", "id", "pk", "epoch", "role"]) &&
+      digest(g.claims.pk) && g.claims.epoch === 1 && g.claims.role === "contributor")),
+    400, "Invalid encrypted envelope");
+}
 
 class HttpError extends Error {
   constructor(status, message) {
@@ -24,7 +68,7 @@ export class EncryptedRoom extends DurableObject {
   broadcast(data, except) {
     const json = JSON.stringify(data);
     for (const ws of this.peers.keys()) {
-      if (ws !== except) {
+      if (ws !== except && this.peers.get(ws).authed) {
         try {
           ws.send(json);
         } catch {
@@ -48,24 +92,50 @@ export class EncryptedRoom extends DurableObject {
     for (const done of this.listeners) done();
   }
 
+  async authorize(owner) {
+    ok(owner && Object.hasOwn(TIERS, owner.tier), 403, "Verified owner required");
+    const control = (this.env.CONTROL ?? this.ctx.exports.CloudControl).getByName("global");
+    const result = await control.run("access", owner);
+    if (result.status !== 200) {
+      this.closeAll(4003, "Access denied");
+      throw new HttpError(result.status, "Access denied");
+    }
+  }
+
+  current(previous) {
+    const meta = this.ctx.storage.kv.get("meta");
+    ok(meta && meta.instance === previous.instance && Date.now() < meta.expiresAt, 410, "Review expired");
+    ok(!meta.paused, 503, "Review paused");
+    return meta;
+  }
+
+  countFetch(meta) {
+    const limit = TIERS[meta.owner.tier].fetches;
+    if (!limit) return;
+    const kv = this.ctx.storage.kv;
+    const count = kv.get("fetches") ?? 0;
+    ok(count < limit, 429, "Room fetch limit reached");
+    kv.put("fetches", count + 1);
+  }
+
   async alarm() {
     const kv = this.ctx.storage.kv;
     const meta = kv.get("meta");
-    if (!meta || Date.now() >= meta.expiresAt) {
+    if (!meta) return;
+    if (Date.now() >= meta.expiresAt) {
       this.closeAll(1000, "Expired");
       this.wake();
       await this.ctx.storage.deleteAll();
+      kv.put("expired", true);
     } else {
       await this.ctx.storage.setAlarm(meta.expiresAt);
     }
   }
 
   async ensureAlive(meta) {
-    ok(meta, 404, "Unknown review");
+    if (!meta) throw new HttpError(this.ctx.storage.kv.get("expired") ? 410 : 404, "Unknown review");
     if (Date.now() >= meta.expiresAt) {
-      this.closeAll(1000, "Expired");
-      this.wake();
-      await this.ctx.storage.deleteAll();
+      await this.alarm();
       throw new HttpError(410, "This review has expired and been deleted.");
     }
     ok(!meta.paused, 503, "This review is temporarily paused.");
@@ -77,9 +147,15 @@ export class EncryptedRoom extends DurableObject {
     ok(hash === meta.readTokenHash, 403, "Invalid read token");
   }
 
-  fetch(req) {
+  async fetch(req) {
     const meta = this.ctx.storage.kv.get("meta");
     if (!meta || meta.closed || meta.paused || Date.now() >= meta.expiresAt || this.peers.size >= 32) {
+      return new Response(null, { status: 403 });
+    }
+    try {
+      await this.authorize(meta.owner);
+      if (this.current(meta).closed || this.peers.size >= 32) throw Error();
+    } catch {
       return new Response(null, { status: 403 });
     }
     const [client, ws] = Object.values(new WebSocketPair());
@@ -88,7 +164,7 @@ export class EncryptedRoom extends DurableObject {
     this.peers.set(ws, peer);
     const leave = () => {
       if (this.peers.delete(ws) && peer.authed) {
-        this.broadcast({ type: "leave", id: peer.id });
+        this.authorize(meta.owner).then(() => this.broadcast({ type: "leave", id: peer.id })).catch(() => {});
       }
     };
     ws.addEventListener("close", leave);
@@ -98,6 +174,8 @@ export class EncryptedRoom extends DurableObject {
       try {
         if (typeof data !== "string" || data.length > 4096) throw Error();
         const msg = JSON.parse(data);
+        await this.authorize(meta.owner);
+        if (!this.peers.has(ws) || this.current(meta).closed) throw Error();
         if (!peer.authed) {
           if (msg.type !== "auth" || typeof msg.rt !== "string") throw Error();
           const cur = this.ctx.storage.kv.get("meta");
@@ -105,6 +183,7 @@ export class EncryptedRoom extends DurableObject {
           if ((await sha256B64(msg.rt)) !== cur.readTokenHash) throw Error();
           const revoked = new Set(this.ctx.storage.kv.get("revoked") ?? []);
           if (msg.grantId && revoked.has(msg.grantId)) throw Error();
+          this.countFetch(this.current(meta));
           peer.authed = true;
           peer.grantId = msg.grantId ?? null;
           ws.send(JSON.stringify({ type: "ready", id: peer.id, cursor: cur.cursor }));
@@ -127,13 +206,13 @@ export class EncryptedRoom extends DurableObject {
     try {
       return { status: 200, body: await this.action(op, args) };
     } catch (e) {
-      return { status: e.status ?? 400, body: { error: e.message } };
+      return failure(e);
     }
   }
 
   async action(op, a) {
     const kv = this.ctx.storage.kv;
-    const m = kv.get("meta");
+    let m = kv.get("meta");
 
     if (op === "admin") {
       ok(m, 404, "Unknown review");
@@ -153,18 +232,25 @@ export class EncryptedRoom extends DurableObject {
     }
 
     if (op === "create") {
-      ok(!m, 409, "Room already exists");
+      ok(!m && !kv.get("expired"), 409, "Room already exists");
       ok(typeof a.room === "string" && /^[0-9a-f-]{36}$/.test(a.room), 400, "Invalid room ID");
-      ok(typeof a.pkAuthor === "string" && a.pkAuthor.length >= 32, 400, "Invalid author public key");
-      ok(typeof a.readTokenHash === "string" && a.readTokenHash.length >= 32, 400, "Invalid read token hash");
+      ok(digest(a.pkAuthor), 400, "Invalid author public key");
+      ok(digest(a.readTokenHash), 400, "Invalid read token hash");
       const env = a.envelope;
       const bytes = new TextEncoder().encode(JSON.stringify(env ?? {})).length;
-      ok(bytes <= 650_000, 413, "Encrypted snapshot exceeds 650 KB limit");
+      const limits = TIERS[a.owner.tier];
+      ok(bytes <= limits.snapshotBytes, 413, "Encrypted snapshot too large");
+      validateWire(env);
+      ok(env.header.base === 0, 400, "Initial revision must have base zero");
       const { role } = await verifyEnvelope(a.pkAuthor, env, a.room);
       ok(role === "author" && env.header.action === "revise", 403, "Creation requires author revision envelope");
+      await this.authorize(a.owner);
+      ok(!kv.get("meta") && !kv.get("expired"), 409, "Room already exists");
       const now = Date.now();
-      const expiresAt = now + CREATE_TTL_DAYS * DAY_MS;
+      const expiresAt = now + limits.ttlDays * DAY_MS;
       const meta = {
+        owner: a.owner,
+        instance: crypto.randomUUID(),
         room: a.room,
         pkAuthor: a.pkAuthor,
         readTokenHash: a.readTokenHash,
@@ -178,8 +264,7 @@ export class EncryptedRoom extends DurableObject {
       };
       this.ctx.storage.transactionSync(() => {
         kv.put("meta", meta);
-        kv.put("rev:1", env);
-        kv.put("ev:1", { cursor: 1, revision: 1, ...env });
+        storeRevision(kv, meta, env);
         kv.put("revoked", []);
         kv.put("seen:" + env.header.msgId, 1);
       });
@@ -189,6 +274,9 @@ export class EncryptedRoom extends DurableObject {
 
     await this.ensureAlive(m);
     await this.checkReadToken(m, a.readToken);
+    await this.authorize(m.owner);
+    m = this.current(m);
+    if (op === "check" || op === "view" || op === "wait") this.countFetch(m);
 
     if (op === "check") {
       return { cursor: m.cursor, revision: m.revision, closed: m.closed, expiresAt: m.expiresAt };
@@ -213,13 +301,21 @@ export class EncryptedRoom extends DurableObject {
         }
         const refreshed = kv.get("meta");
         await this.ensureAlive(refreshed);
-        Object.assign(m, refreshed);
+        await this.authorize(m.owner);
+        m = this.current(m);
       }
-      const end = Math.min(after + 100, m.cursor);
+      let end = Math.min(after + 100, m.cursor);
+      let payload = 0;
       const events = [];
       for (let i = after + 1; i <= end; i++) {
-        const ev = kv.get("ev:" + i);
-        if (ev) events.push(ev);
+        const stored = kv.get("ev:" + i);
+        const ev = stored.header ? stored : { ...revision(kv, stored.revision), ...stored };
+        payload += ev.ciphertext.length;
+        if (payload > 4 * 1024 * 1024) {
+          end = i - 1;
+          break;
+        }
+        events.push(ev);
       }
       const version = a.version ?? m.revision;
       ok(Number.isInteger(version) && version >= 1 && version <= m.revision, 400, "Unknown revision");
@@ -232,7 +328,7 @@ export class EncryptedRoom extends DurableObject {
         more: end < m.cursor,
         closed: m.closed,
         expiresAt: m.expiresAt,
-        snapshot: op === "wait" ? undefined : kv.get("rev:" + version),
+        snapshot: op === "wait" ? undefined : revision(kv, version),
         events,
         revoked: kv.get("revoked") ?? [],
       };
@@ -241,10 +337,13 @@ export class EncryptedRoom extends DurableObject {
     if (op === "envelope") {
       const env = a.envelope;
       const bytes = new TextEncoder().encode(JSON.stringify(env ?? {})).length;
+      const action = env?.header?.action;
+      ok(bytes <= (action === "revise" ? TIERS[m.owner.tier].snapshotBytes : 80_000), 413, "Envelope too large");
+      validateWire(env);
       const revoked = kv.get("revoked") ?? [];
       const { role } = await verifyEnvelope(m.pkAuthor, env, m.room, new Set(revoked));
-      const action = env.header.action;
-      ok(bytes <= (action === "revise" ? 650_000 : 80_000), 413, "Envelope too large");
+      // Verification yields; never overwrite a concurrent pause, revocation or revision.
+      ok(this.current(m).cursor === m.cursor, 409, "Room changed; retry");
       ok(!kv.get("seen:" + env.header.msgId), 409, "Replayed envelope");
       ok(m.cursor < 1000, 429, "Room event limit reached");
 
@@ -265,7 +364,7 @@ export class EncryptedRoom extends DurableObject {
         this.ctx.storage.transactionSync(() => {
           kv.put("revoked", revoked);
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         this.closeAll(4001, "Revoked", target);
@@ -279,11 +378,11 @@ export class EncryptedRoom extends DurableObject {
       if (action === "close") {
         ok(role === "author", 403, "Author only");
         m.closed = true;
-        m.expiresAt = Math.min(m.expiresAt, Date.now() + CLOSED_TTL_DAYS * DAY_MS);
+        m.expiresAt = Math.min(m.expiresAt, Date.now() + TIERS[m.owner.tier].closedDays * DAY_MS);
         const cursor = ++m.cursor;
         this.ctx.storage.transactionSync(() => {
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+          kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
           kv.put("seen:" + env.header.msgId, 1);
         });
         await this.ctx.storage.setAlarm(m.expiresAt);
@@ -299,9 +398,8 @@ export class EncryptedRoom extends DurableObject {
         const cursor = ++m.cursor;
         m.bytes += bytes;
         this.ctx.storage.transactionSync(() => {
-          kv.put("rev:" + m.revision, env);
+          storeRevision(kv, m, env);
           kv.put("meta", m);
-          kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
           kv.put("seen:" + env.header.msgId, 1);
         });
         this.wake();
@@ -315,7 +413,7 @@ export class EncryptedRoom extends DurableObject {
       m.bytes += bytes;
       this.ctx.storage.transactionSync(() => {
         kv.put("meta", m);
-        kv.put("ev:" + cursor, { cursor, revision: m.revision, ...env });
+        kv.put("ev:" + cursor, { ...env, cursor, revision: m.revision });
         kv.put("seen:" + env.header.msgId, 1);
       });
       this.wake();
@@ -327,60 +425,65 @@ export class EncryptedRoom extends DurableObject {
   }
 }
 
+// Only the Worker supplies verified principals. Never derive ownership from room JSON.
 export class CloudControl extends DurableObject {
   async run(op, a = {}) {
     try {
       return { status: 200, body: await this.action(op, a) };
     } catch (e) {
-      return { status: e.status ?? 400, body: { error: e.message } };
+      return failure(e);
     }
+  }
+
+  account(id) {
+    const rec = this.ctx.storage.kv.get("account:" + id);
+    ok(rec, 403, "Unknown account");
+    ok(rec.status === "active", 403, "Account paused or revoked");
+    return rec;
   }
 
   async action(op, a) {
     const kv = this.ctx.storage.kv;
-
-    if (op === "challenge") {
-      // Lightweight bot-check nonce for local workerd; replaced by Turnstile verification when CF_TURNSTILE_SECRET is set.
-      const token = "bot_" + b64u(crypto.getRandomValues(new Uint8Array(18)));
-      kv.put("bot:" + token, Date.now() + 300_000);
-      return { challenge: token, mode: "local-turnstile-sim" };
+    const enabled = () => ok(!kv.get("globalPaused"), 503, "Service paused");
+    if (op === "access") {
+      enabled();
+      const rec = this.account(a.accountHash);
+      ok(rec.tier === a.tier, 403, "Invalid owner");
+      const key = kv.get("key:" + a.keyHash);
+      ok(key?.accountHash === a.accountHash && key.status === "active", 403, "Key paused or revoked");
+      return { ok: true };
     }
 
     if (op === "issueKey") {
-      ok(!kv.get("globalPaused"), 503, "Service is temporarily paused.");
-      const tok = a.botToken;
-      ok(typeof tok === "string" && tok.length >= 10, 400, "Complete bot verification first");
-      if (!a.turnstileVerified) {
-        const exp = kv.get("bot:" + tok);
-        ok(exp && Date.now() < exp, 403, "Invalid or expired bot verification");
-        kv.delete("bot:" + tok);
-      }
-      const raw = "dp_live_" + b64u(crypto.getRandomValues(new Uint8Array(24)));
-      const hash = await sha256B64(raw);
+      const { tier, accountHash } = a;
+      ok(Object.hasOwn(TIERS, tier) && digest(accountHash), 403, "Verification required");
+      const key = "dp_live_" + b64u(crypto.getRandomValues(new Uint8Array(24)));
+      const keyHash = await sha256B64(key);
+      // No awaits between checking and committing issuance/quota counters.
+      enabled();
       const now = Date.now();
-      kv.put("key:" + hash, {
-        status: "active",
-        createdAt: now,
-        day: new Date(now).toISOString().slice(0, 10),
-        roomsToday: 0,
-        window: now,
-        reqs: 0,
+      const day = Math.floor(now / DAY_MS);
+      const id = "account:" + accountHash;
+      const rec = kv.get(id) ?? { tier, status: "active", roomsToday: 0, window: now, reqs: 0 };
+      ok(rec.status === "active" && rec.tier === tier, 403, "Account paused or revoked");
+      if (tier === "anonymous") ok(rec.issuedDay !== day, 429, "One key per IP per UTC day");
+      rec.issuedDay = day;
+      this.ctx.storage.transactionSync(() => {
+        kv.put(id, rec);
+        kv.put("key:" + keyHash, { accountHash, status: "active", createdAt: now });
       });
-      return {
-        key: raw,
-        keyHash: hash,
-        limits: { roomsPerDay: 20, reqsPerMin: 300 },
-        note: "Shown once. Only its SHA-256 hash is stored.",
-      };
+      return { key, keyHash, accountHash, tier, limits: { ...TIERS[tier], reqsPerMin: 300 } };
     }
 
     if (op === "checkKey") {
-      ok(!kv.get("globalPaused"), 503, "Service is temporarily paused.");
-      ok(typeof a.key === "string" && a.key.startsWith("dp_live_"), 401, "API key required");
-      const hash = await sha256B64(a.key);
-      const rec = kv.get("key:" + hash);
-      ok(rec, 401, "Unknown API key");
-      ok(rec.status === "active", 403, "API key is paused or revoked");
+      ok(typeof a.key === "string" && /^dp_live_[\w-]{32}$/.test(a.key), 401, "API key required");
+      const keyHash = await sha256B64(a.key);
+      enabled();
+      const key = kv.get("key:" + keyHash);
+      ok(key?.accountHash, 401, "Unknown API key");
+      ok(key.status === "active", 403, "API key paused or revoked");
+      const { accountHash } = key;
+      const rec = this.account(accountHash);
       const now = Date.now();
       if (now - rec.window >= 60_000) {
         rec.window = now;
@@ -388,47 +491,44 @@ export class CloudControl extends DurableObject {
       }
       ok(rec.reqs < 300, 429, "Rate limit exceeded (300/min)");
       rec.reqs++;
-      const today = new Date(now).toISOString().slice(0, 10);
-      if (rec.day !== today) {
-        rec.day = today;
+      const day = Math.floor(now / DAY_MS);
+      if (rec.day !== day) {
+        rec.day = day;
         rec.roomsToday = 0;
       }
+      // Reserve before forwarding: invalid create attempts also consume quota.
       if (a.create) {
-        ok(rec.roomsToday < 20, 429, "Daily room limit reached (20/day)");
+        ok(rec.roomsToday < TIERS[rec.tier].roomsPerDay, 429, "Daily room limit reached");
         rec.roomsToday++;
       }
-      kv.put("key:" + hash, rec);
-      return { ok: true, keyHash: hash, remainingRooms: 20 - rec.roomsToday };
+      kv.put("account:" + accountHash, rec);
+      return { tier: rec.tier, accountHash, keyHash };
     }
 
     if (op === "pause") {
+      ok(typeof a.paused === "boolean" || a.revoke === true, 400, "Specify pause or revoke");
       if (a.scope === "global") {
-        kv.put("globalPaused", !!a.paused);
-        return { scope: "global", paused: !!a.paused };
+        ok(typeof a.paused === "boolean" && !a.revoke, 400, "Specify pause");
+        kv.put("globalPaused", a.paused);
+        return { scope: a.scope, paused: a.paused };
       }
-      if (a.scope === "key") {
-        const rec = kv.get("key:" + a.target);
-        ok(rec, 404, "Unknown key hash");
-        rec.status = a.paused ? "paused" : "active";
-        kv.put("key:" + a.target, rec);
-        return { scope: "key", target: a.target, status: rec.status };
-      }
-      throw new HttpError(400, "Unknown pause scope");
+      ok(["key", "account"].includes(a.scope) && digest(a.target), 400, "Invalid target");
+      const id = a.scope + ":" + a.target;
+      const rec = kv.get(id);
+      ok(rec, 404, "Unknown target");
+      ok(rec.status !== "revoked", 409, "Already revoked");
+      rec.status = a.revoke === true ? "revoked" : a.paused ? "paused" : "active";
+      kv.put(id, rec);
+      return { scope: a.scope, target: a.target, status: rec.status };
     }
 
     if (op === "report") {
+      ok(typeof a.room === "string" && /^[0-9a-f-]{36}$/.test(a.room), 400, "Invalid room");
       const id = crypto.randomUUID();
-      const reason = typeof a.reason === "string" ? a.reason.trim().slice(0, 200) : "";
-      ok(reason.length >= 3, 400, "Provide a brief reason");
-      kv.put("report:" + id, {
-        id,
-        room: typeof a.room === "string" ? a.room.slice(0, 64) : null,
-        reason,
-        at: Date.now(),
-      });
+      // Never retain free-form reports: they can include review links or content.
+      kv.put("report:" + id, { id, room: a.room, at: Date.now() });
       return { received: true, id };
     }
-
     throw new HttpError(400, "Unknown control op");
   }
 }

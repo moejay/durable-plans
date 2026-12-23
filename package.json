@@ -4,6 +4,8 @@
   "private": true,
   "type": "module",
   "scripts": {
+    "env:check": "node scripts/check-env.js",
+    "env:test": "node scripts/env-policy-test.js && node scripts/env-roundtrip.js",
     "build": "node build.js",
     "start": "npm run build && workerd serve --socket-addr http=127.0.0.1:8787 wrangler.json",
     "demo": "node cli.js demo",
@@ -16,5 +18,9 @@
     "esbuild": "0.28.2",
     "marked": "18.4.2",
     "workerd": "1.20261216.1"
+  },
+  "devDependencies": {
+    "@dotenvx/dotenvx": "2.38.2",
+    "yaml": "2.9.1"
   }
 }

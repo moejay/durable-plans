@@ -5,7 +5,7 @@ import {
   deriveRoomKeys,
   importPrivateKey,
   encryptEnvelope,
-  decryptEnvelope,
+  openView,
   encryptPresence,
   decryptPresence,
 } from "./crypto.js";
@@ -106,28 +106,10 @@ export async function e2eeApi(endpoint, body) {
 
   if (endpoint.startsWith("view")) {
     const { data, info } = await rawFetch(endpoint);
-    const snap = await decryptEnvelope(info.contentKey, data.snapshot);
-    const events = [];
-    for (const ev of data.events) {
-      try {
-        const plain = await decryptEnvelope(info.contentKey, ev);
-        events.push({
-          id: ev.cursor,
-          at: ev.header.at,
-          revision: ev.revision,
-          ...plain,
-        });
-      } catch {
-        events.push({
-          id: ev.cursor,
-          at: ev.header?.at ?? Date.now(),
-          revision: ev.revision ?? data.version,
-          kind: "comment",
-          by: "Unknown",
-          message: "[Unable to decrypt event]",
-        });
-      }
-    }
+    const version = new URL(endpoint, location.href).searchParams.get("version");
+    const { snap, events } = await openView(info.contentKey, data, roomId, {
+      link: info, version: version === null ? undefined : Number(version),
+    });
     const { participants, approvals } = deriveParticipants(events, data.revision);
     return {
       title: snap.title,
