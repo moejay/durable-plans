@@ -37,10 +37,10 @@ await writeFile(
   `export const data=${JSON.stringify({ files, skill, page,home,bridge })};`,
 );
 await build({
-  entryPoints: ["worker.js"],
+  entryPoints: ["worker.js", "hosted.js"],
   bundle: true,
   loader: { ".woff2": "binary" },
   external: ["cloudflare:workers"],
   format: "esm",
-  outfile: "dist/worker.js",
+  outdir: "dist",
 });

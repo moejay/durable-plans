@@ -19,10 +19,35 @@ test("Turnstile preflight and v1 room admission (npm run build first)", async (t
     bundle: true, format: "esm", external: ["cloudflare:workers"], outfile: join(cwd, "worker.js"),
     stdin: { resolveDir: process.cwd(), contents: `
       import worker from "./worker.js";
+      import hosted from "./hosted.js";
       export { CloudControl, EncryptedRoom } from "./cloud-do.js";
       import { genIdentity, genRoomKey, deriveRoomKeys, mintGrant, encryptEnvelope, decryptEnvelope } from "./crypto.js";
       export default { async test(ctrl, env, ctx) {
         const ready = { ACCOUNT_HASH_SECRET: "a".repeat(32), CF_TURNSTILE_SITE_KEY: "site", CF_TURNSTILE_SECRET: "test" };
+        const canonical = "https://pair.invalid";
+        const roomPath = "/e/" + crypto.randomUUID();
+        const expect = async (status, url, settings = {}, init = {}) => {
+          const response = await hosted.fetch(new Request(url, init), { CANONICAL_ORIGIN: canonical, ...settings }, ctx);
+          if (response.status !== status) throw Error("unexpected hosted status " + response.status);
+        };
+        await expect(200, canonical + roomPath);
+        for (const value of [undefined, "", canonical + "/", "https://other.invalid"])
+          await expect(403, canonical + roomPath, { CANONICAL_ORIGIN: value });
+        await expect(403, "http://pair.invalid" + roomPath, { CANONICAL_ORIGIN: "http://pair.invalid" });
+        await expect(404, canonical + "/Manrope-latin.woff2?");
+        const upgrade = { headers: { Upgrade: "websocket" } };
+        await expect(404, canonical + roomPath.replace("/e/", "/r/") + "/live", {}, upgrade);
+        await expect(404, canonical + roomPath, {}, upgrade);
+        await expect(403, canonical + roomPath + "/live", {}, upgrade);
+        await expect(401, canonical + roomPath + "/create", {}, { method: "POST" });
+        await expect(503, canonical + "/api/challenge");
+        for (const body of [{ botToken: "offline" }, { githubToken: "gho_offline" }]) {
+          await expect(503, canonical + "/api/keys", {
+            ACCOUNT_HASH_SECRET: ready.ACCOUNT_HASH_SECRET, GITHUB_CLIENT_ID: "fixture-app",
+            GITHUB_CLIENT_SECRET: " ", CF_TURNSTILE_SITE_KEY: "site",
+          }, { method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1" }, body: JSON.stringify(body) });
+        }
+        if (calls) throw Error("incomplete hosted settings reached a provider");
         const challenge = settings => worker.fetch(new Request("http://localhost/api/challenge"), settings, ctx);
         const issue = settings => worker.fetch(new Request("http://localhost/api/keys", {
           method: "POST", headers: { "CF-Connecting-IP": "192.0.2.1", "Content-Type": "application/json" },

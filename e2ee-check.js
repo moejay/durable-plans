@@ -14,6 +14,8 @@ import { startServer } from "./fixtures/e2ee-server.js";
 // npm ci && npm run build && npm install --no-save playwright-core@1.66.1
 // npx playwright-core install chromium --only-shell
 // node e2ee-check.js && node e2ee-check.js github
+// Append --hosted after the tier to exercise the encrypted-only entrypoint.
+const hosted = process.argv.includes("--hosted");
 const tier = process.argv[2] ?? "anonymous";
 assert.ok(["anonymous", "github"].includes(tier));
 const [openDays, closedDays] = tier === "anonymous" ? [7, 2] : [30, 7];
@@ -62,7 +64,7 @@ function spawnMcp(envExtra = {}) {
 
 let authorMcp, reviewerMcp, browser;
 try {
-  server = await startServer(tempHome);
+  server = await startServer(tempHome, hosted);
   ORIGIN = server.origin;
   const challenge = await fetch(`${ORIGIN}/api/challenge`);
   assert.equal(challenge.status, 200);
@@ -228,31 +230,53 @@ try {
   assert.equal((await after.json()).cursor, revoked.cursor);
   console.log("7. Contributor link revocation enforced by Durable Object passed");
 
-  // 8. Operator room pause & unpause + abuse report
-  const pauseRes = await fetch(`${ORIGIN}/api/admin/pause`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Secret": "fixture-admin" },
-    body: JSON.stringify({ scope: "room", target: created.id, paused: true }),
-  });
-  assert.equal(pauseRes.status, 200);
-  const pausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
-  assert.equal(pausedCheck.status, 503);
-  await fetch(`${ORIGIN}/api/admin/pause`, {
-    method: "POST",
-    headers: { "Content-Type": "application/json", "X-Admin-Secret": "fixture-admin" },
-    body: JSON.stringify({ scope: "room", target: created.id, paused: false }),
-  });
-  const unpausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
-  assert.equal(unpausedCheck.status, 200);
-  const rep = await (
-    await fetch(`${ORIGIN}/api/report`, {
+  if (hosted) {
+    const path = `/e/${created.id}`;
+    for (const route of ["/", "/key", "/report", "/review.js", `/r/${created.id}`, `/r/${created.id}/view`,
+                         `${path}?token=test`, `${path}/view?after=0&after=1`, "/Manrope-latin.woff2?x=1"]) {
+      assert.equal((await fetch(ORIGIN + route)).status, 404);
+    }
+    for (const route of ["/api/admin/pause", "/api/report", "/mcp", `/r/${created.id}/feedback`]) {
+      const res = await fetch(ORIGIN + route, {
+        method: "POST", headers: { "Content-Type": "application/json", "X-Admin-Secret": "fixture-admin" },
+        body: JSON.stringify({ scope: "room", target: created.id, paused: true, room: created.id }),
+      });
+      assert.equal(res.status, 404);
+    }
+    for (const origin of ["null", "https://foreign.invalid"]) {
+      assert.equal((await fetch(ORIGIN + path, { headers: { Origin: origin } })).status, 403);
+    }
+    const font = await fetch(ORIGIN + "/Manrope-latin.woff2", { headers: { Origin: "null" } });
+    assert.equal(font.status, 200);
+    assert.ok(readFileSync("offset/Manrope-latin.woff2").equals(Buffer.from(await font.arrayBuffer())));
+    console.log("8. Hosted private route, admin/report, origin, query and font isolation passed");
+  } else {
+    // 8. Operator room pause & unpause + abuse report
+    const pauseRes = await fetch(`${ORIGIN}/api/admin/pause`, {
       method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ room: created.id, reason: "Test abuse report" }),
-    })
-  ).json();
-  assert.equal(rep.received, true);
-  console.log("8. Operator room pause/unpause & private abuse report passed");
+      headers: { "Content-Type": "application/json", "X-Admin-Secret": "fixture-admin" },
+      body: JSON.stringify({ scope: "room", target: created.id, paused: true }),
+    });
+    assert.equal(pauseRes.status, 200);
+    const pausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
+    assert.equal(pausedCheck.status, 503);
+    await fetch(`${ORIGIN}/api/admin/pause`, {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Admin-Secret": "fixture-admin" },
+      body: JSON.stringify({ scope: "room", target: created.id, paused: false }),
+    });
+    const unpausedCheck = await fetch(`${ORIGIN}/e/${created.id}/check`, { headers: { "X-Read-Token": readToken } });
+    assert.equal(unpausedCheck.status, 200);
+    const rep = await (
+      await fetch(`${ORIGIN}/api/report`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ room: created.id, reason: "Test abuse report" }),
+      })
+    ).json();
+    assert.equal(rep.received, true);
+    console.log("8. Operator room pause/unpause & private abuse report passed");
+  }
 
   // 9. Tier-specific retention & permanent delete
   const closeStart = Date.now();
