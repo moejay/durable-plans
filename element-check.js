@@ -40,9 +40,19 @@ try{
   const layer=p.locator('#pins.active'),bounds=await layer.boundingBox();
   await layer.hover({position:{x:r.x+30-bounds.x,y:r.y+10-bounds.y}});
   await p.mouse.down();await p.mouse.move(r.x+150,r.y+60,{steps:4});await p.mouse.up();
-  await p.waitForSelector('#anchor');await p.waitForSelector('.area');
-  const before=await p.locator('.area').boundingBox();await scroll(100);
-  await p.waitForFunction(y=>Math.abs(document.querySelector('.area')?.getBoundingClientRect().top-y)<2,before.y-100);await post('Anchored area');
+  await p.waitForSelector('#anchor');
+  // A bridge redraw can replace the area between lookup and measurement.
+  async function areaTop(expected){
+    const sample=await p.waitForFunction(y=>{
+      const area=document.querySelector('#pins .area');
+      if(!area?.isConnected)return false;
+      const {top,width,height}=area.getBoundingClientRect();
+      return width>0&&height>0&&Number.isFinite(top)&&(y==null||Math.abs(top-y)<2)?{top}:false;
+    },expected);
+    try{return (await sample.jsonValue()).top}finally{await sample.dispose()}
+  }
+  const before=await areaTop();await scroll(100);
+  await areaTop(before-100);await post('Anchored area');
   assert.equal((await tool('read',{id,key})).events.at(-1).pin.selector,'#buy');
   const result=await rpc('tools/call',{name:'review_comment',arguments:{review:id,name:'Test agent',path:'Site',base:1,pin:{selector:'#inside'},message:'Nested target'}});assert(!result.isError);
   await p.getByText('Element · #inside',{exact:true}).click();await aligned('#inside');await f.locator('#panel').evaluate(n=>n.scrollTop+=40);await aligned('#inside');

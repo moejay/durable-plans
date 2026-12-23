@@ -6,6 +6,8 @@ import { readFileSync, existsSync } from 'node:fs';
 import { networkInterfaces } from 'node:os';
 import { BlockList } from 'node:net';
 const local='http://127.0.0.1:8787';
+const fontPath='/Manrope-latin.woff2';
+const manrope=readFileSync(new URL('./offset'+fontPath,import.meta.url));
 export function reviewServer(origin,allowed=()=>true){
   const id=existsSync('.session.json')?JSON.parse(readFileSync('.session.json','utf8')).id:null;
   if(id!==null && !/^[0-9a-f-]{36}$/.test(id))throw Error('Invalid review ID');
@@ -13,7 +15,7 @@ export function reviewServer(origin,allowed=()=>true){
   function route(url){
     const clean=url.split('?')[0];
     if(clean==='/')return 'home';
-    if(url==='/Manrope-latin.woff2')return 'font';
+    if(url===fontPath)return 'font';
     if(url==='/review.js')return 'bridge';
     if(/^\/api\/(challenge|keys|report)$/.test(clean))return 'api';
     const ematch=/^\/e\/([0-9a-f-]{36})(?:\/(create|view|check|wait|envelope|live))?$/.exec(clean);
@@ -29,7 +31,8 @@ export function reviewServer(origin,allowed=()=>true){
     const deny=code=>{res.writeHead(code);res.end()};
     try{
       const script=req.url==='/review.js'&&req.method==='GET';
-      if(!(script?allowed(req.socket.remoteAddress):trusted(req)))return deny(403);
+      const opaqueFont=req.url===fontPath&&req.method==='GET'&&!req.headers.upgrade&&req.headers.origin==='null';
+      if(!((script||opaqueFont)?allowed(req.socket.remoteAddress):trusted(req)))return deny(403);
       if(origin.startsWith('http:')&&req.headers.host!==new URL(origin).host)return deny(403);
       if(req.url==='/mcp')return await remoteMcp(req,res,origin,id);
       const op=route(req.url);
@@ -37,7 +40,9 @@ export function reviewServer(origin,allowed=()=>true){
       const isChallenge=req.url.split('?')[0]==='/api/challenge';
       if(!op||op==='live'||(isChallenge?req.method!=='GET':req.method!==(postOps.has(op)?'POST':'GET')))return deny(404);
       const opts={method:req.method,headers:{}};
-      for(const h of ['x-read-token','authorization'])if(req.headers[h])opts.headers[h]=req.headers[h];
+      if(op!=='font'){
+        for(const h of ['x-read-token','authorization'])if(req.headers[h])opts.headers[h]=req.headers[h];
+      }
       if(req.method==='POST'){
         if(req.headers.origin!==origin||!req.headers['content-type']?.startsWith('application/json'))return deny(403);
         const chunks=[];let size=0;
@@ -46,11 +51,16 @@ export function reviewServer(origin,allowed=()=>true){
         opts.body=Buffer.concat(chunks);opts.headers={...opts.headers,'Content-Type':'application/json',Origin:local};
       }
       const r=await fetch(local+req.url,{...opts,redirect:'error',signal:AbortSignal.timeout(7000)});
+      const body=Buffer.from(await r.arrayBuffer());
+      if(op==='font'){
+        if(r.status!==200||r.headers.get('content-type')!=='font/woff2'||!body.equals(manrope))return deny(502);
+        res.setHeader('Access-Control-Allow-Origin','*');
+      }
       res.statusCode=r.status;
       if(script)res.setHeader('Access-Control-Allow-Origin','*');
       for(const k of ['content-type','cache-control','referrer-policy','x-content-type-options','content-security-policy'])if(r.headers.has(k))res.setHeader(k,r.headers.get(k));
       res.setHeader('X-Frame-Options',op==='home'?'SAMEORIGIN':'DENY');
-      res.end(Buffer.from(await r.arrayBuffer()));
+      res.end(body);
     }catch{deny(502)}
   });
   server.on('upgrade',(req,socket,head)=>{
