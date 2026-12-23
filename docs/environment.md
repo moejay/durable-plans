@@ -6,7 +6,8 @@ Use Node 22 and `npm ci` (dotenvx pinned in devDependencies and lockfile). In a 
 
 - MCP bridge: `DURABLE_PLANS_ORIGIN`, `DURABLE_PLANS_HOME`, `DURABLE_PLANS_KEY`.
 - LAN, invite and browser checks: `LAN_IP`, `LAN_ORIGIN`, `TAILNET_ORIGIN`, `LOCAL_REVIEW_ID`, `CHROMIUM`.
-- Worker: `ADMIN_SECRET`; preflight Durable Object bindings: `CONTROL`, `ROOMS`, `SESSIONS`. `CF_TURNSTILE_SECRET` is comment-only, not an active binding.
+- Worker secrets: `ADMIN_SECRET`, `ACCOUNT_HASH_SECRET`, `CF_TURNSTILE_SECRET`, `GITHUB_CLIENT_SECRET`.
+- Public provider identifiers: `CF_TURNSTILE_SITE_KEY`, `GITHUB_CLIENT_ID`. Preflight Durable Object bindings: `CONTROL`, `ROOMS`, `SESSIONS`.
 - dotenvx: `DOTENV_PUBLIC_KEY_PROJECT`, `DOTENV_PRIVATE_KEY_PROJECT` (external only).
 
 ## Disposable test fixture only

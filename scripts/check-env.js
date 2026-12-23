@@ -10,7 +10,8 @@ function plain(text, name, value) {
   const line = text.endsWith('\n') ? text.slice(0, -1) : text;
   return line === `${name}="${value}"` || line === `${name}=${value}`;
 }
-const secretName = /^(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET|DOTENV_PRIVATE_KEY\w*)$/i;
+const workerAndClientSecrets = /DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET|ACCOUNT_HASH_SECRET|GITHUB_CLIENT_SECRET/;
+const secretName = new RegExp(String.raw`^(?:${workerAndClientSecrets.source}|DOTENV_PRIVATE_KEY\w*)$`, 'i');
 
 // Walk syntax nodes, not expanded objects: inspect every document and mapping
 // (including JSON flow syntax), without expanding aliases or logging diagnostics.
@@ -38,7 +39,8 @@ const git = (...args) => execFileSync('git', args, {
 });
 const forbidden = /(?:^|\/)(?:\.env|\.dev\.vars|id_(?:rsa|dsa|ecdsa|ed25519))|\.(?:env|pem|key|keys|p12|pfx)(?:$|[./])/i;
 // Assignments can follow env, other assignments or shell operators mid-line.
-const privateMaterial = /-----BEGIN [^-\n]*PRIVATE KEY-----|\bDOTENV_PRIVATE_KEY\w*['"]?\s*[:=]|\b(?:DURABLE_PLANS_KEY|ADMIN_SECRET|CF_TURNSTILE_SECRET)\b['"]?\s*\+?=/i;
+const privateMaterial = new RegExp(
+  String.raw`-----BEGIN [^-\n]*PRIVATE KEY-----|\bDOTENV_PRIVATE_KEY\w*['"]?\s*[:=]|\b(?:${workerAndClientSecrets.source})\b['"]?\s*\+?=`, 'i');
 const approved = 'eb650e64c04fd5eac92f48019f1f428ca4e8b8156c91bbde06caecba659dbda9';
 
 function check() {
