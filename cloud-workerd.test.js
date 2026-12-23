@@ -63,6 +63,9 @@ test("Turnstile preflight and v1 room admission (npm run build first)", async (t
         }
         const snapshot = await encryptEnvelope(contentKey, author.privateKey, null,
           { room, action: "revise" }, { kind: "created", title: "First", padding: "x".repeat(600000) });
+        const forged = { ...checked.body, keyHash: user.pkB64 };
+        if ((await stub.run("create", { ...create, owner: forged, envelope: snapshot })).status !== 403)
+          throw Error("unverified owner accepted");
         await invalid("create", { ...create, envelope: { ...snapshot, cursor: 88, revision: 77 } });
         await run("create", { ...create, envelope: snapshot });
         const future = await mintGrant(author.privateKey, { room, role: "contributor", pk: user.pkB64, epoch: 2 });
