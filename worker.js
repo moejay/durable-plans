@@ -324,10 +324,13 @@ export default {
   async fetch(req, env, ctx) {
     const url = new URL(req.url),
       origin = req.headers.get("Origin");
-    if (
-      !["127.0.0.1", "localhost"].includes(url.hostname) ||
-      (origin !== null && origin !== url.origin && !(url.pathname==='/review.js' && req.method==='GET'))
-    )
+    if (!["127.0.0.1", "localhost"].includes(url.hostname))
+      return new Response("Local only", { status: 403 });
+    // The opaque sandbox can read only these public bytes. URL.search loses a bare '?'.
+    if (req.method === "GET" && req.url === url.origin + "/Manrope-latin.woff2" &&
+        !req.headers.has("Upgrade") && (origin === null || origin === url.origin || origin === "null"))
+      return new Response(manrope, {headers:{...headers,'Content-Type':'font/woff2','Access-Control-Allow-Origin':'*'}});
+    if (origin !== null && origin !== url.origin && !(url.pathname==='/review.js' && req.method==='GET'))
       return new Response("Local only", { status: 403 });
     const call = (id, op, args) => {
       if (!/^[a-f0-9-]{36}$/.test(id)) throw Error("Invalid session");
@@ -421,9 +424,6 @@ export default {
       return new Response("Expected JSON under 700 KB", { status: 400 });
     if (url.pathname === "/mcp") return mcp(req, call, url.origin);
     if(url.pathname==='/review.js' && req.method==='GET')return new Response(data.bridge,{headers:{...headers,'Content-Type':'application/javascript;charset=utf-8','Access-Control-Allow-Origin':'*'}});
-    if(url.pathname==='/Manrope-latin.woff2' && !url.search && req.method==='GET') {
-      return new Response(manrope, {headers:{...headers,'Content-Type':'font/woff2'}});
-    }
     if(url.pathname==='/' && req.method==='GET')return new Response(data.home,{headers:{...headers,'Content-Type':'text/html;charset=utf-8','Content-Security-Policy':"default-src 'none'; connect-src 'self'; font-src 'self'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'"}});
     const match = url.pathname.match(/^\/r\/([0-9a-f-]{36})(?:\/(view|check|feedback|live))?$/);
     if (!match)
