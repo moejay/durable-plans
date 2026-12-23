@@ -1,6 +1,6 @@
 #!/usr/bin/env node
-// Local zero-dependency stdio MCP bridge for end-to-end encrypted Durable Plans.
-// Keeps encryption keys, signing keys, and ciphertext completely out of the LLM context.
+// Local zero-dependency stdio MCP bridge for end-to-end encrypted Durable Pair.
+// Author signing keys stay local. Full encrypted review links contain read keys.
 import { createInterface } from "node:readline";
 import { mkdirSync, readFileSync, writeFileSync, existsSync, unlinkSync } from "node:fs";
 import { homedir } from "node:os";
@@ -34,7 +34,7 @@ function getApiKey() {
     const data = JSON.parse(readFileSync(p, "utf8"));
     if (data.key) return data.key;
   }
-  throw Error("No Durable Plans API key configured. Set DURABLE_PLANS_KEY or save service.json.");
+  throw Error("No Durable Pair API key configured. Set DURABLE_PLANS_KEY or save service.json.");
 }
 
 function saveRoom(record) {
