@@ -1,4 +1,5 @@
-import { cloudCalls, encryptedRoute, fixedFont, reject } from "./encrypted-routes.js";
+import { validReport } from "./cloud-do.js";
+import { accountReady, boundedText, headers, principal, cloudCalls, encryptedRoute, fixedFont, reject } from "./encrypted-routes.js";
 export { EncryptedRoom, CloudControl } from "./cloud-do.js";
 
 function validQuery(url) {
@@ -11,6 +12,36 @@ function validQuery(url) {
     seen.add(key);
   }
   return seen.size > 0;
+}
+
+// This endpoint never looks up the room. Only the edge-supplied IP enters the
+// domain-separated HMAC; neither the IP nor the request body crosses the RPC.
+async function report(req, env, ctx) {
+  const ip = req.headers.get("CF-Connecting-IP");
+  if (!accountReady(env.ACCOUNT_HASH_SECRET) || !ip || !/^[0-9a-fA-F:.]{2,45}$/.test(ip))
+    return reject(503, "Unavailable");
+  if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(req.headers.get("Content-Type") ?? "") ||
+      req.headers.has("Content-Encoding")) return reject(415, "Expected JSON");
+  let body;
+  try {
+    const text = await boundedText(req, 128);
+    body = JSON.parse(text);
+    // Both legal values are colon-free. Reject duplicate keys before projecting.
+    if (text.split(":").length !== 3 || Object.keys(body).length !== 2 || !validReport(body))
+      return reject(400, "Invalid report");
+  } catch (error) {
+    return reject(error instanceof RangeError ? 413 : 400, "Invalid report");
+  }
+  try {
+    const { accountHash: source } = await principal(env.ACCOUNT_HASH_SECRET, "hosted-report:v1", ip);
+    const result = await cloudCalls(env, ctx).controlCall("hostedReport", {
+      room: body.room, reason: body.reason, source,
+    });
+    if (result.status !== 200) return reject(503, "Unavailable");
+    return Response.json({ received: true }, { status: 202, headers });
+  } catch {
+    return reject(503, "Unavailable");
+  }
 }
 
 export default {
@@ -26,7 +57,10 @@ export default {
     if (!validQuery(url) || (req.headers.has("Upgrade") && !url.pathname.endsWith("/live")))
       return reject(404, "Not found");
 
-    // No local Worker fallback: private sessions, MCP, reports and admin stay unreachable.
+    if (url.pathname === "/api/report" && req.method === "POST" && env.HOSTED_REPORTS === "enabled")
+      return report(req, env, ctx);
+
+    // No local Worker fallback: private sessions, MCP and admin stay unreachable.
     return (await encryptedRoute(req, env, ctx, url, cloudCalls(env, ctx))) ?? reject(404, "Not found");
   },
 };
