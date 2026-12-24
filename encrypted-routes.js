@@ -9,7 +9,7 @@ const headers = {
 };
 const reject = (status, error) => Response.json({ error }, { headers, status });
 
-async function boundedJSON(req, max) {
+export async function boundedText(req, max) {
   if (!req.body || Number(req.headers.get("Content-Length")) > max) throw new RangeError();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let text = "";
@@ -18,7 +18,11 @@ async function boundedJSON(req, max) {
     if (max < 0) throw new RangeError();
     text += decoder.decode(chunk, { stream: true });
   }
-  return JSON.parse(text + decoder.decode());
+  return text + decoder.decode();
+}
+
+async function boundedJSON(req, max) {
+  return JSON.parse(await boundedText(req, max));
 }
 
 // Use a dedicated stable secret, independent of provider/admin credential rotation.
@@ -88,7 +92,7 @@ async function issueKey(req, env, controlCall) {
   }
 }
 
-export { headers, reject, boundedJSON };
+export { headers, reject, boundedJSON, accountReady, principal };
 
 export function fixedFont(req, url, origin) {
   // The opaque sandbox can read only these public bytes. URL.search loses a bare '?'.

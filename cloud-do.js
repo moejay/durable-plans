@@ -425,8 +425,31 @@ export class EncryptedRoom extends DurableObject {
   }
 }
 
+// One bounded queue, separate from legacy report:* records. No per-source keys.
+const REPORTS = "hostedReports:v1";
+export function validReport(value) {
+  return typeof value?.room === "string" &&
+    /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(value.room) &&
+    ["spam", "phishing", "malware", "harassment"].includes(value.reason);
+}
+
 // Only the Worker supplies verified principals. Never derive ownership from room JSON.
 export class CloudControl extends DurableObject {
+  // The queue itself is the rolling quota ledger. No writes on duplicates or throttles.
+  // All decisions and storage calls occur in one turn before yielding to another RPC.
+  async alarm() {
+    const { storage } = this.ctx;
+    const now = Date.now();
+    const rows = storage.kv.get(REPORTS) ?? [];
+    const live = rows.filter(row => row.at + DAY_MS > now);
+    if (!live.length) {
+      storage.kv.delete(REPORTS);
+      return;
+    }
+    if (live.length !== rows.length) storage.kv.put(REPORTS, live);
+    await storage.setAlarm(live[0].at + DAY_MS);
+  }
+
   async run(op, a = {}) {
     try {
       return { status: 200, body: await this.action(op, a) };
@@ -520,6 +543,19 @@ export class CloudControl extends DurableObject {
       rec.status = a.revoke === true ? "revoked" : a.paused ? "paused" : "active";
       kv.put(id, rec);
       return { scope: a.scope, target: a.target, status: rec.status };
+    }
+
+    if (op === "hostedReport") {
+      enabled();
+      ok(validReport(a) && digest(a.source), 400, "Invalid report");
+      const now = Date.now();
+      const rows = (kv.get(REPORTS) ?? []).filter(row => row.at + DAY_MS > now);
+      if (rows.length >= 100 || rows.some(row => row.room === a.room && row.reason === a.reason) ||
+          rows.filter(row => row.source === a.source).length >= 3) return {};
+      rows.push({ room: a.room, reason: a.reason, source: a.source, at: now });
+      kv.put(REPORTS, rows);
+      if (rows.length === 1) await this.ctx.storage.setAlarm(now + DAY_MS);
+      return {};
     }
 
     if (op === "report") {
